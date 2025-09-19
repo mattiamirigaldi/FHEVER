@@ -82,6 +82,8 @@ FOREACH(file_path ${new_list})
     SET(add 1)
   elseif( ( ${file_path} MATCHES "${SOURCE_PATH}freertos/" ) AND ( ${PROJECT} MATCHES "freertos" ) )
     SET(add 1)
+  elseif( ${file_path} MATCHES "${SOURCE_PATH}SEAL_embedded/"  AND ( ${PROJECT} MATCHES "SEAL_embedded" ) )
+    SET(add 1)
   elseif( ${file_path} MATCHES "${SOURCE_PATH}external/" )
     SET(add 1)
   endif()
@@ -401,6 +403,7 @@ endif()
 #add_subdirectory(device/lib/base)
 #add_subdirectory(device/lib/drivers)
 #add_subdirectory(device/lib/runtime)
+add_subdirectory(SEAL_embedded)
 
 #######################################################################
 #      SET TARGETS
@@ -431,6 +434,12 @@ target_include_directories(${MAINFILE}.elf PUBLIC ${h_dir_list_})
 if(${PROJECT} MATCHES "freertos")
   target_link_libraries(${MAINFILE}.elf freertos_kernel)
 endif()
+
+# ---> link SEAL‑Embedded  <---
+if(${PROJECT} MATCHES "SEAL_embedded")
+  target_link_libraries(${MAINFILE}.elf PRIVATE seal_embedded)
+endif()
+
 
 # Setting-up the linker
 SET(LINKER_SCRIPT "${LINK_FOLDER}/${LINK_FILE}")
