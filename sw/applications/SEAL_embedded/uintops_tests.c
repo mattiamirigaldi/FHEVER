@@ -55,7 +55,7 @@ void test_add_uint(void)
     for (size_t i = 0; i < 5; i++)
     {
         printf("\n-------------\n");
-        printf("\nTest number: %zu\n\n", i);
+        printf("\nTest number: %u\n\n", (unsigned int)i);
         switch (i)
         {
             case 0:  // max half * 2 = shift everything by 1

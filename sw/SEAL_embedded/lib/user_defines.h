@@ -34,7 +34,7 @@ Assert type. Will be force-set to 0 if in cmake release mode.
 1 = standard using <assert.h>
 2 = custom
 */
-#define SE_ASSERT_TYPE 0
+#define SE_ASSERT_TYPE 2
 
 /**
 Randomness generation type.
