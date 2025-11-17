@@ -89,6 +89,7 @@ void test_sample_poly_uniform(size_t n)
     printf("\n");
     SE_PRNG prng;
     prng_randomize_reset(&prng, NULL);
+    printf("PRNG randomize reset.\n");              //rick 
 
     // -- Sample
 #ifdef SE_USE_MALLOC
@@ -99,6 +100,7 @@ void test_sample_poly_uniform(size_t n)
     memset(&a, 0, SE_DEGREE_N * sizeof(ZZ));
 #endif
     sample_poly_uniform(&parms, &prng, a);
+    printf("PRNG sample poly uniform.\n");           //rick
 
     // -- Test
     double num_above    = 0;
@@ -125,10 +127,14 @@ void test_sample_poly_uniform(size_t n)
         threshold_upper -= 1;
     }
 
+    /*
     printf("Percent of values >  \'q/2\' (should be ~50%%) : %0.1f\n",
            ((double)num_above / (double)n) * 100);
     printf("Percent of values <= \'q/2\' (should be ~50%%) : %0.1f\n",
            ((double)num_below_eq / (double)n) * 100);
+    */
+    printf("Percent of values >  \'q/2\' (should be ~50%%) : %0.1f\n", percent_above);      // rick
+    printf("Percent of values <= \'q/2\' (should be ~50%%) : %0.1f\n", percent_below_eq);   // rick
 
     se_assert(percent_above > threshold_lower);
     se_assert(percent_below_eq < threshold_upper);
