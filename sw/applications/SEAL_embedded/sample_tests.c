@@ -51,10 +51,17 @@ void test_ternary_poly_stats(ZZ *s, size_t n)
         threshold_lower += 1;
         threshold_upper -= 1;
     }
-
-    printf("Percent \'0\'     values (should be ~33%%) : %0.1f\n", percent_zero);
-    printf("Percent \'1\'     values (should be ~33%%) : %0.1f\n", percent_one);
-    printf("Percent \'other\' values (should be ~33%%) : %0.1f\n", percent_other);
+    /*
+    printf("Percent \'0\'     values (should be ~33%%) : %0.1f\n", percent_zero);   // rick
+    printf("Percent \'1\'     values (should be ~33%%) : %0.1f\n", percent_one);    // rick
+    printf("Percent \'other\' values (should be ~33%%) : %0.1f\n", percent_other);  // rick
+    */
+    int percent_zero_scaled  = (int)(percent_zero * 1000);               // rick
+    int percent_one_scaled   = (int)(percent_one * 1000);                // rick
+    int percent_other_scaled = (int)(percent_other * 1000);              // rick
+    printf("Percent \'0\'     values (should be ~33%%) : %d.%03d\n", percent_zero_scaled/1000, percent_zero_scaled%1000);   // rick
+    printf("Percent \'1\'     values (should be ~33%%) : %d.%03d\n", percent_one_scaled/1000, percent_one_scaled%1000);     // rick
+    printf("Percent \'other\' values (should be ~33%%) : %d.%03d\n", percent_other_scaled/1000, percent_other_scaled%1000); // rick
 
     if (n > 64)
     {
@@ -135,6 +142,11 @@ void test_sample_poly_uniform(size_t n)
     */
     printf("Percent of values >  \'q/2\' (should be ~50%%) : %0.1f\n", percent_above);      // rick
     printf("Percent of values <= \'q/2\' (should be ~50%%) : %0.1f\n", percent_below_eq);   // rick
+
+    int percent_above_scaled = (int)(percent_above * 1000);
+    int percent_below_eq_scaled = (int)(percent_below_eq * 1000);
+    printf("Percent of values >  \'q/2\' (should be ~50%%) : %d.%03d\n", percent_above_scaled/1000, percent_above_scaled%1000);            // rick
+    printf("Percent of values >  \'q/2\' (should be ~50%%) : %d.%03d\n", percent_below_eq_scaled/1000, percent_below_eq_scaled%1000);      // rick
 
     se_assert(percent_above > threshold_lower);
     se_assert(percent_below_eq < threshold_upper);
@@ -232,13 +244,21 @@ void test_sample_poly_ternary_small(size_t n)
     size_t s_expanded_nbytes = n * sizeof(ZZ);
     ZZ *s_expanded           = calloc(s_expanded_nbytes, 1);
     expand_poly_ternary(s_small, &parms, s_expanded);
-    print_poly("s_expanded     ", s_expanded, n);
+    print_poly("s_expanded     ", s_expanded, n);               
     test_ternary_poly_stats(s_expanded, n);
 
     // -- Test in-place expansion
-    ZZ *s_inplace = realloc(s_small, s_expanded_nbytes);
-    expand_poly_ternary_inpl(s_inplace, &parms);
-    print_poly("sk expanded inpl", s_inplace, n);
+    ZZ *s_inplace = realloc(s_small, s_expanded_nbytes);      // rick: tolgo la realloc
+/*    ZZ *s_inplace = calloc(s_expanded_nbytes, 1);               // rick: la sostituisco con una malloc
+    if (s_inplace == NULL)
+    {
+        printf("Error: malloc failed in test_sample_poly_ternary_small()\n");
+    }
+    memcpy(s_inplace, s_small, s_small_nbytes);                 // rick: copio i dati in s_inplace
+    free(s_small);                                              // rick: libero s_small
+    s_small = 0;                                                // rick: azzero il puntatore
+*/    expand_poly_ternary_inpl(s_inplace, &parms);
+    print_poly("sk expanded inpl", s_inplace, n);           
     test_ternary_poly_stats(s_inplace, n);
 
     se_assert(!memcmp(s_inplace, s_expanded, s_expanded_nbytes));
@@ -277,7 +297,7 @@ void test_sample_poly_ternary_small(size_t n)
             if ((nprimes + 1) < parms.nprimes) next_modulus(&parms);
         }
         reset_primes(&parms);
-    }
+    }                               
 
     delete_parameters(&parms);
     //clang-format off
@@ -285,7 +305,7 @@ void test_sample_poly_ternary_small(size_t n)
     {
         free(s_inplace);
         s_inplace = 0;
-    }
+    }                                
     if (s_expanded)
     {
         free(s_expanded);

@@ -99,9 +99,9 @@ int main(void)
     const size_t nprimes = SE_NPRIMES;
 #endif
 
-    test_sample_poly_uniform(n);          //FUNZIONA
-    //test_sample_poly_ternary(n);
-    //test_sample_poly_ternary_small(n);  // Only useful when SE_USE_MALLOC is defined
+    //test_sample_poly_uniform(n);          //FUNZIONA
+    //test_sample_poly_ternary(n);          //FUNZIONA
+    test_sample_poly_ternary_small(n);  // Only useful when SE_USE_MALLOC is defined // MODIFICA DI PROVA PER GITHUB
 
     //test_add_uint();              FUNZIONA
     //test_mult_uint();             FUNZIONA
