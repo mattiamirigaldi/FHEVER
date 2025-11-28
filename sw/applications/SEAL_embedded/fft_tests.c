@@ -252,7 +252,7 @@ void test_fft(size_t n)
 
     for (size_t testnum = 0; testnum < 15; testnum++)
     {
-        printf("\n--------------- Test: %zu -----------------\n", testnum);
+        printf("\n--------------- Test: %d -----------------\n", testnum);          //rick: %d invece che %zu
         clear_double_complex(mempool, mempool_size);
         switch (testnum)
         {
@@ -263,20 +263,28 @@ void test_fft(size_t n)
                 { v1[i] = (double complex)_complex((double)i, (double)0); }
                 break;
             case 3:
-                for (size_t i = 0; i < n; i++)
-                { v1[i] = (double complex)(gen_double_eighth(10), (double)0); }
+                for (size_t i = 0; i < n; i++) {
+                //{ v1[i] = (double complex)(gen_double_eighth(10), (double)0); }           // rick: commento
+                    v1[i] = (double complex)_complex(gen_double_eighth(10), (double)0);     // rick: modificato per rendere complesso la coppia di numeri generati
+                }
                 break;
             case 4:
-                for (size_t i = 0; i < n; i++)
-                { v1[i] = (double complex)(gen_double_quarter(100), (double)0); }
+                for (size_t i = 0; i < n; i++) {
+                //{ v1[i] = (double complex)(gen_double_quarter(100), (double)0); }
+                    v1[i] = (double complex)_complex(gen_double_quarter(100), (double)0);   // rick: modificato per rendere complesso la coppia di numeri generati
+                }
                 break;
             case 5:
-                for (size_t i = 0; i < n; i++)
-                { v1[i] = (double complex)(gen_double_half(-100), (double)0); }
+                for (size_t i = 0; i < n; i++) {
+                //{ v1[i] = (double complex)(gen_double_half(-100), (double)0); }
+                    v1[i] = (double complex)_complex(gen_double_half(-100), (double)0);     // rick: modificato per rendere complesso la coppia di numeri generati
+                }
                 break;
             case 6:
-                for (size_t i = 0; i < n; i++)
-                { v1[i] = (double complex)(gen_double(1000), (double)0); }
+                for (size_t i = 0; i < n; i++) {
+                //{ v1[i] = (double complex)(gen_double(1000), (double)0); }
+                    v1[i] = (double complex)_complex(gen_double(1000), (double)0);         // rick: modificato per rendere complesso la coppia di numeri generati
+                }
                 break;
             case 7:  // {1, 0, 0, ...} * {2, 2, 2, ...} = {2, 2, 2, ..., 0, 0, ...}
                 v1[0] = (double complex)_complex((double)1, (double)0);
@@ -320,15 +328,19 @@ void test_fft(size_t n)
             case 13:
                 for (size_t i = 0; i < n / 2; i++)
                 {
-                    v1[i] = (double complex)(gen_double_half(pow(10, 3)), (double)0);
-                    v2[i] = (double complex)(gen_double_half(pow(10, 3)), (double)0);
+                    //v1[i] = (double complex)(gen_double_half(pow(10, 3)), (double)0);         // rick: commento
+                    v1[i] = (double complex)_complex(gen_double_half(pow(10, 3)), (double)0);   // rick: modificato per rendere complesso la coppia di numeri generati
+                    //v2[i] = (double complex)(gen_double_half(pow(10, 3)), (double)0);         // rick: commento
+                    v2[i] = (double complex)_complex(gen_double_half(pow(10, 3)), (double)0);   // rick: modificato per rendere complesso la coppia di numeri generati
                 }
                 break;
             case 14:
                 for (size_t i = 0; i < n / 2; i++)
                 {
-                    v1[i] = (double complex)(gen_double(pow(10, 6)), (double)0);
-                    v2[i] = (double complex)(gen_double(pow(10, 6)), (double)0);
+                    //v1[i] = (double complex)(gen_double(pow(10, 6)), (double)0);              // rick: commento
+                    v1[i] = (double complex)_complex(gen_double(pow(10, 6)), (double)0);        // rick: modificato per rendere complesso la coppia di numeri generati
+                    //v2[i] = (double complex)(gen_double(pow(10, 6)), (double)0);              // rick: commento
+                    v2[i] = (double complex)_complex(gen_double(pow(10, 6)), (double)0);        // rick: modificato per rendere complesso la coppia di numeri generati
                 }
                 break;
         }

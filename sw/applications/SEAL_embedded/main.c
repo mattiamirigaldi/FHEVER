@@ -101,7 +101,7 @@ int main(void)
 
     //test_sample_poly_uniform(n);          //FUNZIONA
     //test_sample_poly_ternary(n);          //FUNZIONA
-    test_sample_poly_ternary_small(n);  // Only useful when SE_USE_MALLOC is defined // FUNZIONA    // PROVA 2 GIT COMMIT E PUSH
+    //test_sample_poly_ternary_small(n);  // Only useful when SE_USE_MALLOC is defined // FUNZIONA    
 
     //test_add_uint();              FUNZIONA
     //test_mult_uint();             FUNZIONA
@@ -118,7 +118,7 @@ int main(void)
     //// -- Comment it out unless you need to test it
     //// test_poly_mult_ntt(n, nprimes);
 
-    //test_fft(n);                    //PROVA GITHUB COMMIT e PUSH
+    //test_fft(n);                    // FUNZIONA
 
     //test_enc_zero_sym(n, nprimes);
     //test_enc_zero_asym(n, nprimes);
