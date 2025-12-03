@@ -72,7 +72,7 @@ void test_ckks_encode(size_t n)
 
     for (size_t testnum = 0; testnum < 9; testnum++)
     {
-        printf("-------------------- Test %zu -----------------------\n", testnum);
+        printf("-------------------- Test %d -----------------------\n", testnum);
         const Modulus *mod = parms.curr_modulus;
         print_zz("\n ***** Modulus", mod->value);
 

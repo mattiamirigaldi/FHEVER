@@ -118,16 +118,16 @@ int main(void)
     //// -- Comment it out unless you need to test it
     //// test_poly_mult_ntt(n, nprimes);
 
-    //test_fft(n);                    // FUNZIONA
+    //test_fft(n);                  FUNZIONA
 
     //test_enc_zero_sym(n, nprimes);
     //test_enc_zero_asym(n, nprimes);
 
-    //test_ckks_encode(n);
+    test_ckks_encode(n);       
 
     //// -- Main tests
     //test_ckks_encode_encrypt_sym(n, nprimes);
-    //test_ckks_encode_encrypt_asym(n, nprimes);
+    //test_ckks_encode_encrypt_asym(n, nprimes);    // PRIORITA': quando arrivo qui far vedere encryption a MATTIA
 
     //// -- Run these tests to verify api
     //// -- Check the result with the adapter by writing output to a text file
