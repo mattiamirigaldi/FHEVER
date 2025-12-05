@@ -112,7 +112,7 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
 
     for (size_t testnum = 0; testnum < 9; testnum++)
     {
-        printf("-------------------- Test %zu -----------------------\n", testnum);
+        printf("-------------------- Test %lu -----------------------\n", testnum);         // rick: %zu diventa %lu
         ckks_reset_primes(&parms);
 
         // -- Set test values

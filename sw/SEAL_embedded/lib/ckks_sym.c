@@ -171,11 +171,11 @@ void ckks_setup_s(const Parms *parms, uint8_t *seed, SE_PRNG *prng, ZZ *s)
         // -- TODO: Does not work to sample s for multi prime for now
         //    if s and index map share mem
     }
-    else
-    {
+    /*else                                                                      // rick: commento perchè qui carica secret key da file ma...
+    {                                                                           //       ... su xheep non supporta le unzioni per gestione dei file (fopen ,...)
         SE_UNUSED(prng);
         load_sk(parms, s);
-    }
+    }       */
 }
 
 void ckks_sym_init(const Parms *parms, uint8_t *share_seed, uint8_t *seed, SE_PRNG *shareable_prng,
