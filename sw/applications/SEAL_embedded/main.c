@@ -121,12 +121,12 @@ int main(void)
     //test_fft(n);                  FUNZIONA
 
     //test_enc_zero_sym(n, nprimes);                FUNZIONA
-    //test_enc_zero_asym(n, nprimes);
+    test_enc_zero_asym(n, nprimes);
 
     //test_ckks_encode(n);                          FUNZIONA     
 
     //// -- Main tests
-    test_ckks_encode_encrypt_sym(n, nprimes);           // PRIORITA': quando arrivo qui far vedere encryption a MATTIA
+    //test_ckks_encode_encrypt_sym(n, nprimes);     FUNZIONA    // PRIORITA': quando arrivo qui far vedere encryption a MATTIA
     //test_ckks_encode_encrypt_asym(n, nprimes);    
 
     //// -- Run these tests to verify api
