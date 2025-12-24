@@ -1,10 +1,11 @@
+// Copyright (c) 2025 Eclipse Foundation
 // Copyright lowRISC contributors.
 // Copyright 2017 ETH Zurich and University of Bologna, see also CREDITS.md.
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Package with constants used by Ibex
+ * Package with constants used by CVE2
  */
 package cve2_pkg;
 
@@ -260,9 +261,10 @@ package cve2_pkg;
   } imm_b_sel_e;
 
   // Regfile write data selection
-  typedef enum logic {
+  typedef enum {
     RF_WD_EX,
-    RF_WD_CSR
+    RF_WD_CSR,
+    RF_WD_COPROC // Only used when XInterface = 1
   } rf_wd_sel_e;
 
   //////////////
@@ -573,6 +575,138 @@ package cve2_pkg;
   // 0 indicates the configuration data structure does not eixst. cve2 implementors may wish to
   // alter this to point to their system specific configuration data structure.
   localparam logic [31:0] CSR_MCONFIGPTR_VALUE = 32'b0;
+
+ // RVFI CSR element
+  typedef struct packed {
+    bit [63:0] rdata;
+    bit [63:0] rmask;
+    bit [63:0] wdata;
+    bit [63:0] wmask;
+  } rvfi_csr_elmt_t;
+
+  // RVFI CSR structure
+  typedef struct packed {
+    rvfi_csr_elmt_t fflags;
+    rvfi_csr_elmt_t frm;
+    rvfi_csr_elmt_t fcsr;
+    rvfi_csr_elmt_t ftran;
+    rvfi_csr_elmt_t dcsr;
+    rvfi_csr_elmt_t dpc;
+    rvfi_csr_elmt_t dscratch0;
+    rvfi_csr_elmt_t dscratch1;
+    rvfi_csr_elmt_t sstatus;
+    rvfi_csr_elmt_t sie;
+    rvfi_csr_elmt_t sip;
+    rvfi_csr_elmt_t stvec;
+    rvfi_csr_elmt_t scounteren;
+    rvfi_csr_elmt_t sscratch;
+    rvfi_csr_elmt_t sepc;
+    rvfi_csr_elmt_t scause;
+    rvfi_csr_elmt_t stval;
+    rvfi_csr_elmt_t satp;
+    rvfi_csr_elmt_t mstatus;
+    rvfi_csr_elmt_t mstatush;
+    rvfi_csr_elmt_t misa;
+    rvfi_csr_elmt_t medeleg;
+    rvfi_csr_elmt_t mideleg;
+    rvfi_csr_elmt_t mie;
+    rvfi_csr_elmt_t mtvec;
+    rvfi_csr_elmt_t mcounteren;
+    rvfi_csr_elmt_t mscratch;
+    rvfi_csr_elmt_t mepc;
+    rvfi_csr_elmt_t mcause;
+    rvfi_csr_elmt_t mtval;
+    rvfi_csr_elmt_t mip;
+    rvfi_csr_elmt_t menvcfg;
+    rvfi_csr_elmt_t menvcfgh;
+    rvfi_csr_elmt_t mvendorid;
+    rvfi_csr_elmt_t marchid;
+    rvfi_csr_elmt_t mhartid;
+    rvfi_csr_elmt_t mcountinhibit;
+    rvfi_csr_elmt_t mcycle;
+    rvfi_csr_elmt_t mcycleh;
+    rvfi_csr_elmt_t minstret;
+    rvfi_csr_elmt_t minstreth;
+    rvfi_csr_elmt_t cycle;
+    rvfi_csr_elmt_t cycleh;
+    rvfi_csr_elmt_t instret;
+    rvfi_csr_elmt_t instreth;
+    rvfi_csr_elmt_t dcache;
+    rvfi_csr_elmt_t icache;
+    rvfi_csr_elmt_t acc_cons;
+    rvfi_csr_elmt_t pmpcfg0;
+    rvfi_csr_elmt_t pmpcfg1;
+    rvfi_csr_elmt_t pmpcfg2;
+    rvfi_csr_elmt_t pmpcfg3;
+    rvfi_csr_elmt_t pmpaddr0;
+    rvfi_csr_elmt_t pmpaddr1;
+    rvfi_csr_elmt_t pmpaddr2;
+    rvfi_csr_elmt_t pmpaddr3;
+    rvfi_csr_elmt_t pmpaddr4;
+    rvfi_csr_elmt_t pmpaddr5;
+    rvfi_csr_elmt_t pmpaddr6;
+    rvfi_csr_elmt_t pmpaddr7;
+    rvfi_csr_elmt_t pmpaddr8;
+    rvfi_csr_elmt_t pmpaddr9;
+    rvfi_csr_elmt_t pmpaddr10;
+    rvfi_csr_elmt_t pmpaddr11;
+    rvfi_csr_elmt_t pmpaddr12;
+    rvfi_csr_elmt_t pmpaddr13;
+    rvfi_csr_elmt_t pmpaddr14;
+    rvfi_csr_elmt_t pmpaddr15;
+  } rvfi_csr_t;
+
+  // CV-X-IF
+  parameter int unsigned X_NUM_RS       = 2;
+  parameter int unsigned X_ID_WIDTH     = 4;
+  parameter int unsigned X_RFR_WIDTH    = 32;
+  parameter int unsigned X_RFW_WIDTH    = 32;
+  parameter int unsigned X_HARTID_WIDTH = 32;
+  parameter int unsigned X_DUAL_READ    = 0;
+  parameter int unsigned X_DUAL_WRITE   = 0;
+
+  typedef logic [X_NUM_RS+X_DUAL_READ-1:0] readregflags_t;
+  typedef logic [X_DUAL_WRITE:0]           writeregflags_t;
+  typedef logic [X_ID_WIDTH-1:0]           id_t;
+  typedef logic [X_HARTID_WIDTH-1:0]       hartid_t;
+
+  // Issue Interface
+  typedef struct packed {
+    logic [31:0] instr;
+    hartid_t     hartid;
+    id_t         id;
+  } x_issue_req_t;
+
+  typedef struct packed {
+    logic           accept;
+    writeregflags_t writeback;
+    readregflags_t  register_read;
+  } x_issue_resp_t;
+
+  // Register Interface
+  typedef struct packed {
+    hartid_t                              hartid;
+    id_t                                  id;
+    logic [X_NUM_RS-1:0][X_RFR_WIDTH-1:0] rs;
+    readregflags_t                        rs_valid;
+  } x_register_t;
+
+  // Commit Interface
+  typedef struct packed {
+    hartid_t hartid;
+    id_t     id;
+    logic    commit_kill;
+  } x_commit_t;
+
+  // Result Interface
+  typedef struct packed {
+    hartid_t                hartid;
+    id_t                    id;
+    logic [X_RFW_WIDTH-1:0] data;
+    logic [4:0]             rd;
+    writeregflags_t         we;
+  } x_result_t;
+
 
 endpackage
 

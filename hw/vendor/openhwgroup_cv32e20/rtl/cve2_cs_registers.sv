@@ -1,3 +1,4 @@
+// Copyright (c) 2025 Eclipse Foundation
 // Copyright lowRISC contributors.
 // Copyright 2018 ETH Zurich and University of Bologna, see also CREDITS.md.
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
@@ -24,6 +25,7 @@ module cve2_cs_registers #(
   parameter cve2_pkg::rv32m_e RV32M             = cve2_pkg::RV32MFast,
   parameter cve2_pkg::rv32b_e RV32B             = cve2_pkg::RV32BNone
 ) (
+
   // Clock and Reset
   input  logic                 clk_i,
   input  logic                 rst_ni,
@@ -103,7 +105,7 @@ module cve2_cs_registers #(
   input  logic                 div_wait_i                   // core waiting for divide
 );
 
-  import cve2_pkg::*;
+import cve2_pkg::*;
 
   localparam int unsigned RV32BEnabled = (RV32B == RV32BNone) ? 0 : 1;
   localparam int unsigned RV32MEnabled = (RV32M == RV32MNone) ? 0 : 1;
@@ -285,10 +287,10 @@ module cve2_cs_registers #(
         csr_rdata_int[CSR_MSTATUS_TW_BIT]                               = mstatus_q.tw;
       end
 
-      // mstatush: All zeros for Ibex (fixed little endian and all other bits reserved)
+      // mstatush: All zeros for CVE2 (fixed little endian and all other bits reserved)
       CSR_MSTATUSH: csr_rdata_int = '0;
 
-      // menvcfg: machine environment configuration, all zeros for Ibex (none of the relevant
+      // menvcfg: machine environment configuration, all zeros for CVE2 (none of the relevant
       // features are implemented)
       CSR_MENVCFG, CSR_MENVCFGH: csr_rdata_int = '0;
 
@@ -1444,7 +1446,126 @@ module cve2_cs_registers #(
   // CPU control register //
   //////////////////////////
 
-  // Removed
+`ifdef RVFI
+    logic [63:0] mstatus_extended_read, mie_extended_read, mip_extended_read, mcause_extended_read;
+    struct {
+      logic clk;
+      logic reset_n;
+    } clknrst_if;
+
+    assign clknrst_if.clk = clk_i;
+    assign clknrst_if.reset_n = rst_ni;
+
+    struct {
+      logic [63:0]   rvfi_named_csr_rmask;
+      logic [63:0]   rvfi_named_csr_wmask;
+      logic [63:0]   rvfi_named_csr_rdata;
+      logic [63:0]   rvfi_named_csr_wdata;
+  
+      // Generic READ/WRITE values
+      logic [63:0]   rvfi_csr_addr;
+      logic [63:0]   rvfi_csr_rmask;
+      logic [63:0]   rvfi_csr_wmask;
+      logic [63:0]   rvfi_csr_rdata;
+      logic [63:0]   rvfi_csr_wdata;
+    } rvfi_csr_if;
+
+    // Extended Reads
+    assign  mstatus_extended_read[CSR_MSTATUS_MIE_BIT]                              = mstatus_q.mie;
+    assign  mstatus_extended_read[CSR_MSTATUS_MPIE_BIT]                             = mstatus_q.mpie;
+    assign  mstatus_extended_read[CSR_MSTATUS_MPP_BIT_HIGH:CSR_MSTATUS_MPP_BIT_LOW] = mstatus_q.mpp;
+    assign  mstatus_extended_read[CSR_MSTATUS_MPRV_BIT]                             = mstatus_q.mprv;
+    assign  mstatus_extended_read[CSR_MSTATUS_TW_BIT]                               = mstatus_q.tw;
+
+    assign mie_extended_read[CSR_MSIX_BIT]                       = mie_q.irq_software;
+    assign mie_extended_read[CSR_MTIX_BIT]                       = mie_q.irq_timer;
+    assign mie_extended_read[CSR_MEIX_BIT]                       = mie_q.irq_external;
+
+    assign mip_extended_read[CSR_MSIX_BIT]                       = mip.irq_software;
+    assign mip_extended_read[CSR_MTIX_BIT]                       = mip.irq_timer;
+    assign mip_extended_read[CSR_MEIX_BIT]                       = mip.irq_external;
+    assign mip_extended_read[CSR_MFIX_BIT_HIGH:CSR_MFIX_BIT_LOW] = mip.irq_fast;
+
+    assign mcause_extended_read = {32'b0, mcause_q[6], 25'b0, mcause_q[5:0]};
+
+    // Extended Writes
+    logic [63:0] mstatus_extended_write, mie_extended_write, mcause_extended_write;
+
+    assign mie_extended_write[CSR_MSIX_BIT]                       = mie_d.irq_software;
+    assign mie_extended_write[CSR_MTIX_BIT]                       = mie_d.irq_timer;
+    assign mie_extended_write[CSR_MEIX_BIT]                       = mie_d.irq_external;
+    assign mie_extended_write[CSR_MFIX_BIT_HIGH:CSR_MFIX_BIT_LOW] = mie_d.irq_fast;
+    //
+    assign  mstatus_extended_write[CSR_MSTATUS_MIE_BIT]                              = mstatus_d.mie;
+    assign  mstatus_extended_write[CSR_MSTATUS_MPIE_BIT]                             = mstatus_d.mpie;
+    assign  mstatus_extended_write[CSR_MSTATUS_MPP_BIT_HIGH:CSR_MSTATUS_MPP_BIT_LOW] = mstatus_d.mpp;
+    assign  mstatus_extended_write[CSR_MSTATUS_MPRV_BIT]                             = mstatus_d.mprv;
+    assign  mstatus_extended_write[CSR_MSTATUS_TW_BIT]                               = mstatus_d.tw;
+
+    assign mcause_extended_write = {32'b0, mcause_d[6], 25'b0, mcause_d[5:0]};
+
+    wire [63:0] rvfi_csr_bypass;
+
+    assign rvfi_csr_bypass = csr_save_cause_i | debug_csr_save_i;
+
+    bit [63:0] rvfi_csr_addr;
+    bit [63:0] rvfi_csr_rdata;
+    bit [63:0] rvfi_csr_wdata;
+    bit [63:0] rvfi_csr_rmask;
+    bit [63:0] rvfi_csr_wmask;
+    wire [63:0] rvfi_csr_wmask_q;
+    wire [63:0] rvfi_csr_rmask_q;
+    assign rvfi_csr_if.rvfi_csr_addr =  rvfi_csr_addr;
+    assign rvfi_csr_if.rvfi_csr_rdata = rvfi_csr_rdata;
+    assign rvfi_csr_if.rvfi_csr_wdata = rvfi_csr_wdata;
+    assign rvfi_csr_if.rvfi_csr_rmask = rvfi_csr_rmask;
+    assign rvfi_csr_if.rvfi_csr_wmask = rvfi_csr_wmask;
+    assign rvfi_csr_rmask_q =  ((~csr_wr & csr_op_en_i & ~illegal_csr_insn_o)) ? -1 : 0;
+    assign rvfi_csr_wmask_q =   ((csr_wr & csr_op_en_i & ~illegal_csr_insn_o)) ? -1 : 0;
+    always @(posedge clknrst_if.clk) begin
+        rvfi_csr_addr  = csr_addr_i;
+        rvfi_csr_rdata = csr_rdata_int;
+        rvfi_csr_wdata = csr_wdata_int;
+        rvfi_csr_rmask = (rvfi_csr_rmask_q);
+        rvfi_csr_wmask = (rvfi_csr_wmask_q);
+    end
+
+`define RVFI_CONNECT(CSR_ADDR, CSR_NAME, CSR_RDATA, CSR_WDATA, CSR_RMASK, CSR_WMASK) \
+    bit [63:0] rvfi_``CSR_NAME``_csr_rdata;\
+    bit [63:0] rvfi_``CSR_NAME``_csr_wdata;\
+    bit [63:0] rvfi_``CSR_NAME``_csr_rmask;\
+    bit [63:0] rvfi_``CSR_NAME``_csr_wmask;\
+    wire [63:0] rvfi_``CSR_NAME``_csr_wmask_q; \
+    wire [63:0] rvfi_``CSR_NAME``_csr_rmask_q; \
+    assign rvfi_csr_if.rvfi_named_csr_rdata[CSR_ADDR] = (!rvfi_csr_bypass) ? rvfi_``CSR_NAME``_csr_rdata : ``CSR_RDATA``; \
+    assign rvfi_csr_if.rvfi_named_csr_wdata[CSR_ADDR] = (!rvfi_csr_bypass) ? rvfi_``CSR_NAME``_csr_wdata : ``CSR_WDATA``; \
+    assign rvfi_csr_if.rvfi_named_csr_rmask[CSR_ADDR] = (!rvfi_csr_bypass) ? rvfi_``CSR_NAME``_csr_rmask : rvfi_``CSR_NAME``_csr_rmask_q; \
+    assign rvfi_csr_if.rvfi_named_csr_wmask[CSR_ADDR] = (!rvfi_csr_bypass) ? rvfi_``CSR_NAME``_csr_wmask : rvfi_``CSR_NAME``_csr_wmask_q; \
+    assign rvfi_``CSR_NAME``_csr_rmask_q =  ((~csr_wr & csr_op_en_i & ~illegal_csr_insn_o & (csr_addr_i == CSR_ADDR)) CSR_RMASK) ? -1 : 0; \
+    assign rvfi_``CSR_NAME``_csr_wmask_q =   ((csr_wr & csr_op_en_i & ~illegal_csr_insn_o & (csr_addr_i == CSR_ADDR)) CSR_WMASK) ? -1 : 0; \
+    always @(posedge clknrst_if.clk) begin \
+        rvfi_``CSR_NAME``_csr_rdata = ``CSR_RDATA``; \
+        rvfi_``CSR_NAME``_csr_wdata = ``CSR_WDATA``; \
+        rvfi_``CSR_NAME``_csr_rmask = (rvfi_``CSR_NAME``_csr_rmask_q); \
+        rvfi_``CSR_NAME``_csr_wmask = (rvfi_``CSR_NAME``_csr_wmask_q); \
+    end
+
+   `RVFI_CONNECT( CSR_MSTATUS,          mstatus                     ,  mstatus_extended_read  , mstatus_extended_write , , || mstatus_en)
+   `RVFI_CONNECT( CSR_MIE,              mie                         ,  mie_extended_read      , mie_extended_write     , , || mie_en    )
+   `RVFI_CONNECT( CSR_MIP,              mip                         ,  mip_extended_read      , mip_extended_read      , , )
+   `RVFI_CONNECT( CSR_MISA,             misa                        ,  MISA_VALUE             , MISA_VALUE             , ,              )
+   `RVFI_CONNECT( CSR_MTVEC,            mtvec                       ,  mtvec_q                , mtvec_d                , , || mtvec_en  )
+   `RVFI_CONNECT( CSR_MEPC,             mepc                        ,  mepc_q                 , mepc_d                 , , || mepc_en   )
+   `RVFI_CONNECT( CSR_MCAUSE,           mcause                      ,  mcause_extended_read   , mcause_extended_write  , , || mcause_en )
+   `RVFI_CONNECT( CSR_MTVAL,            mtval                       ,  mtval_q                , mtval_d                , , || mtval_en  )
+   `RVFI_CONNECT( CSR_MSTATUSH,         mstatush                    ,  'h0                    , csr_wdata_int          , , )
+   `RVFI_CONNECT( CSR_DCSR,             dcsr                        ,  dcsr_q                 , dcsr_d                 , , || dcsr_en)
+   `RVFI_CONNECT( CSR_DPC,              dpc                         ,  depc_q                 , depc_d                 , , || depc_en)
+   `RVFI_CONNECT( CSR_DSCRATCH0,        dscratch0                   ,  dscratch0_q            , csr_wdata_int          , , || dscratch0_en)
+   `RVFI_CONNECT( CSR_DSCRATCH1,        dscratch1                   ,  dscratch1_q            , csr_wdata_int          , , || dscratch1_en)
+   `RVFI_CONNECT( CSR_MSCRATCH,         mscratch                    ,  mscratch_q             , csr_wdata_int          , , || mscratch_en)
+
+`endif
 
   ////////////////
   // Assertions //
