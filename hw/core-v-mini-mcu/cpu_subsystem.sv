@@ -61,6 +61,7 @@ module cpu_subsystem
 
     cve2_xif_wrapper #(
         .RV32E(1'b0),
+        .RV32VX(1'b1),  // TODO: hardwired for now make it parametric
         .RV32M(cve2_pkg::RV32MSingleCycle),  // TODO: hardwired for now, find a cleverer way
         .XInterface(1'b0)  // no xif needed
     ) cv32e20_i (
