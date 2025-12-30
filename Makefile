@@ -48,7 +48,7 @@ COMPILER ?= gcc
 COMPILER_PREFIX ?= riscv32-unknown-
 
 # Arch options are any RISC-V ISA string supported by the CPU. Default 'rv32imc'
-ARCH     ?= rv32imcv
+ARCH     ?= rv32imczve32x_zicsr
 
 # Path relative from the location of sw/Makefile from which to fetch source files. The directory of that file is the default value.
 SOURCE 	 ?= $(".")
