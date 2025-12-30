@@ -99,6 +99,8 @@ module cve2_decoder #(
   // Slide instructions
   output logic                  vrf_slide_op_o,
   output logic                  is_slide_up_o,
+  // Custom instruction
+  output logic                  vx_instr_o,
   // immediate
   output logic [31:0]           imm_v_type_o,          // immediate for vector instructions
   // vector cfg setting instructions
@@ -279,7 +281,7 @@ module cve2_decoder #(
     // slide instructions
     vrf_slide_op_o        = 1'b0;
     is_slide_up_o         = 1'b0;
-
+    vx_instr_o            = 1'b0;
     opcode                = opcode_e'(instr[6:0]);
 
     unique case (opcode)
@@ -715,6 +717,26 @@ module cve2_decoder #(
         end
       end
 
+       OPCODE_LOAD_VX: begin  // Vector Load
+        if (RV32VX) begin
+          vx_instr_o = 1'b1;
+          // VRF control signals
+          vrf_req_o = 1'b1;
+          vrf_we_o = 1'b1;
+          vrf_memory_op_o = 1'b1;
+          vrf_sel_operation_o = 4'b1000;
+          rf_ren_a_o          = 1'b1;
+          if (instr[31:26] == 6'b000000) begin
+            unit_stride_o = 1'b1;
+          end else begin
+            illegal_insn = 1'b1;
+          end
+          // only support unit-stride mem operations
+        end else begin
+          illegal_insn = 1'b1;
+        end
+      end
+
       OPCODE_STORE_V: begin  // Vector Store
         if (RV32VX) begin
           // VRF control signals
@@ -741,6 +763,27 @@ module cve2_decoder #(
           illegal_insn = 1'b1;
         end
       end
+
+      OPCODE_STORE_VX: begin  // Vector Store
+        if (RV32VX) begin
+          vx_instr_o = 1'b1;
+          // VRF control signals
+          vrf_req_o = 1'b1;
+          vrf_memory_op_o = 1'b1;
+          vrf_sel_operation_o = 4'b0100;
+          rf_ren_a_o         = 1'b1;
+          data_we_o          = 1'b1;        // write enable for data memory
+          if (instr[31:26] == 6'b000000) begin //all fields 0, except for mask enable, not considered here
+              unit_stride_o = 1'b1;
+          end else begin
+            illegal_insn = 1'b1;
+          end
+          // only support unit-stride mem operations
+        end else begin
+          illegal_insn = 1'b1;
+        end
+      end
+
 
       OPCODE_OP_V: begin  // Vector Operations
         if (RV32VX) begin
@@ -785,6 +828,8 @@ module cve2_decoder #(
                 vrf_mult_ops_o = 1'b1;
               end
               {6'b00_0010, 3'b100}: begin    // vsub.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
               end
               {6'b10_0101, 3'b010}: begin    // vmul.vv
                 vrf_we_o = 1'b1;
@@ -798,6 +843,84 @@ module cve2_decoder #(
                 vrf_sel_operation_o = 4'b1010;
                 multdiv_operator_o    = MD_OP_MULL;
                 multdiv_signed_mode_o = 2'b00;
+              end
+
+              // LOGICAL
+              {6'b00_1001, 3'b000}: begin    // vand.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+              end
+              {6'b00_1001, 3'b100}: begin    // vand.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_1001, 3'b011}: begin    // vand.vi
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_1010, 3'b000}: begin    // vor.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+              end
+              {6'b00_1010, 3'b100}: begin    // vor.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_1010, 3'b011}: begin    // vor.vi
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_1011, 3'b000}: begin    // vxor.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+              end
+              {6'b00_1011, 3'b100}: begin    // vxor.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_1011, 3'b011}: begin    // vxor.vi
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              // MAX
+              {6'b00_0100, 3'b000}: begin    // vminu.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+              end
+              {6'b00_0100, 3'b100}: begin    // vminu.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_0101, 3'b000}: begin    // vmin.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+              end
+              {6'b00_0101, 3'b100}: begin    // vmin.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_0110, 3'b000}: begin    // vmaxu.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+              end
+              {6'b00_0110, 3'b100}: begin    // vmaxu.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_0111, 3'b000}: begin    // vmax.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+              end
+              {6'b00_0111, 3'b100}: begin    // vmax.vx
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
               end
 
               // Multiply-and-Accumulate instructions
@@ -865,9 +988,203 @@ module cve2_decoder #(
               end
               default: begin
                 illegal_insn = 1'b1;
+                vrf_req_o = 1'b0;
               end
           endcase
         end
+        end else begin
+          illegal_insn = 1'b1;
+        end
+      end
+
+      OPCODE_OP_VX: begin
+        if (RV32VX) begin
+          vrf_req_o = 1'b1;
+          vx_instr_o = 1'b1;
+          unique case ({instr[31:26], instr[14:12]})
+            {6'b00_0000, 3'b000}: begin //xvadd.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_0000, 3'b100}: begin    // xvadd.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_0000, 3'b011}: begin   // xvadd.vi
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_0010, 3'b000}: begin   // xvsub.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_0010, 3'b100}: begin    // xvsub.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b10_0101, 3'b010}: begin    // xvmul.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+              multdiv_operator_o    = MD_OP_MULL;
+              multdiv_signed_mode_o = 2'b00;
+            end
+            {6'b10_0101, 3'b110}: begin    // xvmul.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+              multdiv_operator_o    = MD_OP_MULL;
+              multdiv_signed_mode_o = 2'b00;
+            end
+
+            // LOGICAL
+            {6'b00_1001, 3'b000}: begin    // xvand.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_1001, 3'b100}: begin    // xvand.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_1001, 3'b011}: begin    // xvand.vi
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_1010, 3'b000}: begin    // xvor.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_1010, 3'b100}: begin    // xvor.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_1010, 3'b011}: begin    // xvor.vi
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_1011, 3'b000}: begin    // xvxor.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_1011, 3'b100}: begin    // xvxor.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_1011, 3'b011}: begin    // xvxor.vi
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            // MAX
+            {6'b00_0100, 3'b000}: begin    // xvminu.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_0100, 3'b100}: begin    // xvminu.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_0101, 3'b000}: begin    // xvmin.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_0101, 3'b100}: begin    // xvmin.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_0110, 3'b000}: begin    // xvmaxu.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_0110, 3'b100}: begin    // xvmaxu.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+            {6'b00_0111, 3'b000}: begin    // xvmax.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1011;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b00_0111, 3'b100}: begin    // xvmax.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+            end
+
+            // Multiply-and-Accumulate instructions
+            {6'b10_1101, 3'b010}: begin    // xvmacc.vv
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1111;
+              vrf_mult_ops_o = 1'b1;
+            end
+            {6'b10_1101, 3'b110}: begin    // xvmacc.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1110;
+              vrf_mult_ops_o = 1'b1;
+            end
+            //{6'b10_1111, 3'b010}: begin    // xvnmsac.vv
+            //end
+            //{6'b10_1111, 3'b110}: begin    // xvnmsac.vx
+            //end
+            //{6'b10_1001, 3'b010}: begin    // xvmadd.vv
+            //end
+            //{6'b10_1001, 3'b110}: begin    // xvmadd.vx
+            //end
+            //{6'b10_1011, 3'b010}: begin    // xvnmsub.vv
+            //end
+            //{6'b10_1011, 3'b110}: begin    // vnmsub.vx
+            //end
+            
+            // Move instructions
+            {6'b01_0111, 3'b000}: begin    // xvmv.v.v/vmerge.vvm
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1001;
+            end
+            {6'b01_0111, 3'b100}: begin    // xvmv.v.x/vmerge.vxm
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1000;
+            end
+            {6'b01_0111, 3'b011}: begin    // xvmv.v.i/vmerge.vim
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1000;
+            end
+
+            // Slide instructions
+            {6'b00_1110, 3'b100}: begin    // xvslideup.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+              vrf_slide_op_o = 1'b1;
+              is_slide_up_o = 1'b1;
+            end
+            {6'b00_1110, 3'b011}: begin    // xvslideup.vi
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+              vrf_slide_op_o = 1'b1;
+              is_slide_up_o = 1'b1;
+            end
+            {6'b00_1111, 3'b100}: begin    // xvslidedown.vx
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+              vrf_slide_op_o = 1'b1;
+              is_slide_up_o = 1'b0;
+            end
+            {6'b00_1111, 3'b011}: begin    // xvslidedown.vi
+              vrf_we_o = 1'b1;
+              vrf_sel_operation_o = 4'b1010;
+              vrf_slide_op_o = 1'b1;
+              is_slide_up_o = 1'b0;
+            end
+            default: begin
+              illegal_insn = 1'b1;
+              vrf_req_o = 1'b0;
+              vx_instr_o = 1'b0;
+            end
+          endcase
         end else begin
           illegal_insn = 1'b1;
         end
@@ -1411,7 +1728,27 @@ module cve2_decoder #(
         end
       end
 
+      OPCODE_LOAD_VX: begin
+        if (RV32VX) begin
+          if (instr[31:26] == 6'b000000) begin
+            alu_op_b_mux_sel_o = OP_B_REG_B;
+            alu_op_a_mux_sel_o = OP_A_FWD;
+            alu_operator_o = ALU_ADD;
+          end
+        end
+      end
+
       OPCODE_STORE_V: begin
+        if (RV32VX) begin
+          if (instr[31:26] == 6'b000000) begin
+            alu_op_b_mux_sel_o = OP_B_REG_B;
+            alu_op_a_mux_sel_o = OP_A_FWD;
+            alu_operator_o = ALU_ADD;
+          end
+        end
+      end
+
+      OPCODE_STORE_VX: begin
         if (RV32VX) begin
           alu_op_b_mux_sel_o = OP_B_REG_B;
           alu_op_a_mux_sel_o = OP_A_FWD;
@@ -1648,6 +1985,167 @@ module cve2_decoder #(
               default: ;
             endcase
           end
+        end
+      end
+       OPCODE_OP_VX: begin
+        alu_op_a_mux_sel_o = OP_A_VREG;
+        alu_op_b_mux_sel_o = OP_B_VREG;
+        if (RV32VX) begin
+          unique case ({instr[31:26], instr[14:12]})
+            {6'b00_0000, 3'b000}: begin //xvadd.vv
+              alu_operator_o = ALU_ADD;
+            end
+            {6'b00_0000, 3'b100}: begin    // xvadd.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o = ALU_ADD;
+            end
+            {6'b00_0000, 3'b011}: begin    // xvadd.vi
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              alu_operator_o = ALU_ADD;
+              imm_a_mux_sel_o    = IMM_A_Z;
+            end
+            {6'b00_0010, 3'b000}: begin    // xvsub.vv
+              alu_operator_o = ALU_SUB;
+            end
+            {6'b00_0010, 3'b100}: begin    // xvsub.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o = ALU_SUB;
+            end
+            // LOGICAL
+            {6'b00_1001, 3'b000}: begin    // xvand.vv
+
+              alu_operator_o     = ALU_AND;
+            end
+            {6'b00_1001, 3'b100}: begin    // xvand.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o     = ALU_AND;
+            end
+            {6'b00_1001, 3'b011}: begin    // xvand.vi
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              alu_operator_o     = ALU_AND;
+              imm_a_mux_sel_o    = IMM_A_Z;
+            end
+            {6'b00_1010, 3'b000}: begin    // xvor.vv
+              alu_operator_o     = ALU_OR;
+            end
+            {6'b00_1010, 3'b100}: begin    // xvor.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o     = ALU_OR;
+            end
+            {6'b00_1010, 3'b011}: begin    // xvor.vi
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              alu_operator_o     = ALU_OR;
+              imm_a_mux_sel_o    = IMM_A_Z;
+            end
+            {6'b00_1011, 3'b000}: begin    // xvxor.vv
+              alu_operator_o     = ALU_XOR;
+            end
+            {6'b00_1011, 3'b100}: begin    // xvxor.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o     = ALU_XOR;
+            end
+            {6'b00_1011, 3'b011}: begin    // xvxor.vi
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              alu_operator_o     = ALU_XOR;
+              imm_a_mux_sel_o    = IMM_A_Z;
+            end
+            // MAX
+            {6'b00_0100, 3'b000}: begin    // xvminu.vv
+              alu_operator_o     = ALU_MINU;
+            end
+            {6'b00_0100, 3'b100}: begin    // xvminu.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o     = ALU_MINU;
+            end
+            {6'b00_0101, 3'b000}: begin    // xvmin.vv
+              alu_operator_o     = ALU_MIN;
+            end
+            {6'b00_0101, 3'b100}: begin    // xvmin.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o     = ALU_MIN;
+            end
+            {6'b00_0110, 3'b000}: begin    // xvmaxu.vv
+              alu_operator_o     = ALU_MAXU;
+            end
+            {6'b00_0110, 3'b100}: begin    // xvmaxu.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o     = ALU_MAXU;
+            end
+            {6'b00_0111, 3'b000}: begin    // xvmax.vv
+              alu_operator_o     = ALU_MAX;
+            end
+            {6'b00_0111, 3'b100}: begin    // xvmax.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o     = ALU_MAX;
+            end
+            // MUL
+            {6'b10_0101, 3'b010}: begin    // xvmul.vv
+              alu_operator_o = ALU_ADD;
+              mult_sel_o     = (RV32M == RV32MNone) ? 1'b0 : 1'b1;
+            end
+            {6'b10_0101, 3'b110}: begin    // xvmul.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o = ALU_ADD;
+              mult_sel_o     = (RV32M == RV32MNone) ? 1'b0 : 1'b1;
+            end
+            // Multiply-and-Accumulate instructions
+            {6'b10_1101, 3'b010}: begin    // xvmacc.vv
+              alu_operator_o = ALU_MAC;
+            end
+            {6'b10_1101, 3'b110}: begin    // xvmacc.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o = ALU_MAC;
+            end
+            // Not supported for now (TODO: add later if required)
+            //{6'b10_1111, 3'b010}: begin    // vnmsac.vv
+            //end
+            //{6'b10_1111, 3'b110}: begin    // vnmsac.vx
+            //end
+            //{6'b10_1001, 3'b010}: begin    // vmadd.vv
+            //end
+            //{6'b10_1001, 3'b110}: begin    // vmadd.vx
+            //end
+            //{6'b10_1011, 3'b010}: begin    // vnmsub.vv
+            //end
+            //{6'b10_1011, 3'b110}: begin    // vnmsub.vx
+            //end
+            {6'b01_0111, 3'b000}: begin    // xvmv.v.v/vmerge.vvm
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              alu_operator_o = ALU_SLIDE;
+              imm_a_mux_sel_o    = IMM_A_ZERO;
+            end
+            {6'b01_0111, 3'b100}: begin    // xvmv.v.x/vmerge.vxm
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o = ALU_MOVE;
+            end
+            {6'b01_0111, 3'b011}: begin    // xvmv.v.i/vmerge.vim
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              imm_a_mux_sel_o    = IMM_A_V;
+              alu_operator_o = ALU_MOVE;
+            end
+            // Slide instructions
+            {6'b00_1110, 3'b100}: begin    // xvslideup.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o = ALU_SLIDE;
+            end
+            {6'b00_1110, 3'b011}: begin    // xvslideup.vi
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              alu_operator_o = ALU_SLIDE;
+              imm_a_mux_sel_o    = IMM_A_Z;
+            end
+            {6'b00_1111, 3'b100}: begin    // xvslidedown.vx
+              alu_op_a_mux_sel_o = OP_A_REG_A;
+              alu_operator_o = ALU_SLIDE;
+            end
+            {6'b00_1111, 3'b011}: begin    // xxvslidedown.vi
+              alu_op_a_mux_sel_o = OP_A_IMM;
+              alu_operator_o = ALU_SLIDE;
+              imm_a_mux_sel_o    = IMM_A_Z;
+            end
+            default: begin
+              alu_operator_o = ALU_ADD;
+            end
+          endcase
         end
       end
 

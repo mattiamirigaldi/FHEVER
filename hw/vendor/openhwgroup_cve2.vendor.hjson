@@ -7,7 +7,7 @@
 
   upstream: {
     url: "https://git.vlsilab.polito.it/flavia.guella/cve2_vector.git",
-    rev: "fg/dev-vx",
+    rev: "fg/dev-addr-mode",
   },
 
   patch_dir: "patches/openhwgroup_cv32e20",
