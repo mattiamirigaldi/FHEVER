@@ -61,7 +61,7 @@ module cpu_subsystem
 
     cve2_xif_wrapper #(
         .RV32E(1'b0),
-        .RV32VX(1'b1),  // TODO: hardwired for now make it parametric
+        .RV32VX(core_v_mini_mcu_pkg::RV32VX),
         .VLEN(core_v_mini_mcu_pkg::VLEN),
         .VRF_START_ADDR(32'($unsigned(core_v_mini_mcu_pkg::VRF_START_ADDR))),
         .RV32M(cve2_pkg::RV32MSingleCycle),  // TODO: hardwired for now, find a cleverer way

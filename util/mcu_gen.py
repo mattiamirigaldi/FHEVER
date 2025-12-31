@@ -316,6 +316,9 @@ def main():
     parser.add_argument('--VLEN',
                         metavar="128, 256, 512, 1024",
                         help="Size of vector registers in bytes")
+    parser.add_argument('--RV32VX',
+                        default="0",
+                        help="Size of vector registers in bytes")
 
     parser.add_argument("--cpu",
                         metavar="cv32e20,cv32e40p,cv32e40x,cv32e40px",
@@ -412,6 +415,11 @@ def main():
         VLEN = int(args.VLEN)
     else:
         VLEN = 128
+    
+    if args.RV32VX != None and args.RV32VX != '':
+        RV32VX = int(args.RV32VX)
+    else:
+        RV32VX = 0
 
     if args.cpu != None and args.cpu != '':
         cpu_type = args.cpu
@@ -844,6 +852,7 @@ def main():
 
     kwargs = {
         "VLEN"                             : VLEN,
+        "RV32VX"                           : RV32VX,
         "ram_vrf_start_address"            : ram_vrf_start_address,
         "cpu_type"                         : cpu_type,
         "bus_type"                         : bus_type,
