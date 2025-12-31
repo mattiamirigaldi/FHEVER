@@ -38,7 +38,7 @@ LINKER   ?= on_chip
 TARGET   	?= sim
 MCU_CFG  	?= mcu_cfg.hjson
 PAD_CFG  	?= pad_cfg.hjson
-VLEN 			?= 128
+VLEN 			?= 2056
 EXT_PAD_CFG ?=
 
 # Compiler options are 'gcc' (default) and 'clang'

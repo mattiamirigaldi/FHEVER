@@ -18,6 +18,8 @@ module cve2_xif_wrapper
     parameter bit          RV32E            = 1'b0,
     parameter rv32m_e      RV32M            = RV32MFast,
     parameter bit          RV32VX           = 1'b1,
+    parameter int unsigned VLEN             = 128,
+    parameter int unsigned VRF_START_ADDR   = core_v_mini_mcu_pkg::VRF_START_ADDR,
     parameter bit          XInterface       = 1'b0
 ) (
     // Clock and Reset
@@ -168,6 +170,8 @@ module cve2_xif_wrapper
       .RV32E(RV32E),
       .RV32M(RV32M),
       .RV32VX(RV32VX),
+      .VLEN(VLEN),
+      .VRF_START_ADDR(VRF_START_ADDR),
       .XInterface(XInterface != '0)
   ) u_cve2_top (
       .clk_i,

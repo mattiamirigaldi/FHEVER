@@ -19,8 +19,9 @@ package core_v_mini_mcu_pkg;
 
   // Size in bytes of vector registers
   localparam int unsigned VLEN = ${VLEN};
+  localparam int unsigned VAddrWidth = $clog2(VLEN/8);
   localparam logic [31:0] VRF_START_ADDR_FULL = 32'h${ram_vrf_start_address};
-  localparam logic [22:0] VRF_START_ADDR = VRF_START_ADDR_FULL[31:9];
+  localparam logic [31-VAddrWidth-5:0] VRF_START_ADDR = VRF_START_ADDR_FULL[31:VAddrWidth+5];
 
   typedef enum logic [2:0] {
     cv32e40p,
