@@ -8,7 +8,7 @@
 {
   upstream:
   {
-    url: https://git.vlsilab.polito.it/flavia.guella/cve2_vector.git
-    rev: 9db086794ab17a43f77f3d41238059d0c42c16cc
+    url: git@git.vlsilab.polito.it:flavia.guella/cve2_vector.git
+    rev: 93327561f083f058f64e3e7faaee67afe0a2859c
   }
 }
