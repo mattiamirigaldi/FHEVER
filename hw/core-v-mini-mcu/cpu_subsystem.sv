@@ -60,6 +60,7 @@ module cpu_subsystem
   if (CPU_TYPE == cv32e20) begin : gen_cv32e20
 
     cve2_xif_wrapper #(
+        .RV32M(cve2_pkg::RV32MSingleCycle),
         .RV32VX(core_v_mini_mcu_pkg::RV32VX),
         .VLEN(core_v_mini_mcu_pkg::VLEN),
         .VRF_START_ADDR(32'($unsigned(core_v_mini_mcu_pkg::VRF_START_ADDR))),

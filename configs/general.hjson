@@ -36,6 +36,7 @@
     // Peripherals configuration for core-v-mini-mcu.
 
     cpu_type: cv32e20
+    cve2_rv32m: cve2_pkg::RV32MSingleCycle
 
     linker_script: {
         stack_size: 0x800

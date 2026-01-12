@@ -308,7 +308,7 @@ targets:
     - tool_modelsim? (tb-sv)
     - tool_vcs? (tb-sv)
     - tool_xcelium? (tb-sv)
-    - "!integrated_heep? (x_heep_system)"
+    #- "!integrated_heep? (x_heep_system)"
     toplevel:
     - tool_modelsim? (tb_top)
     - tool_vcs? (tb_top)
