@@ -4,21 +4,25 @@
 
 // Modified version for core-v-mini-mcu
 // original at: https://github.com/lowRISC/opentitan/blob/master/sw/
-
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include "uart.h"
 
 #include <stddef.h>
 #include <stdint.h>
-
+#include "assert.h"
 #include "bitfield.h"
 #include "mmio.h"
 #include "error.h"
 
 #include "uart_regs.h"  // Generated.
 
-#define NCO_WIDTH 16
-_Static_assert((1UL << NCO_WIDTH) - 1 == UART_CTRL_NCO_MASK,
-               "Bad value for NCO_WIDTH");
+//#ifdef __cplusplus
+static_assert((1UL << NCO_WIDTH) - 1 == UART_CTRL_NCO_MASK, "Bad value for NCO_WIDTH");
+//#else
+static_assert((1UL << NCO_WIDTH) - 1 == UART_CTRL_NCO_MASK, "Bad value for NCO_WIDTH");
+//#endif
 
 static void uart_reset(const uart_t *uart) {
   mmio_region_write32(uart->base_addr, UART_CTRL_REG_OFFSET, 0u);
@@ -44,15 +48,10 @@ system_error_t uart_init(const uart_t *uart) {
     return kErrorUartInvalidArgument;
   }
 
-  // Calculation formula: NCO = 16 * 2^nco_width * baud / fclk.
-  // NCO creates 16x of baudrate. So, in addition to the nco_width,
-  // 2^4 should be multiplied.
-  uint64_t nco =
-      ((uint64_t)uart->baudrate << (NCO_WIDTH + 4)) / uart->clk_freq_hz;
-  uint32_t nco_masked = nco & UART_CTRL_NCO_MASK;
+  uint32_t nco_masked = uart->nco & UART_CTRL_NCO_MASK;
 
   // Requested baudrate is too high for the given clock frequency.
-  if (nco != nco_masked) {
+  if (uart->nco != nco_masked) {
     return kErrorUartBadBaudRate;
   }
 
@@ -148,3 +147,7 @@ __attribute__((weak, optimize("O0"))) void handler_irq_uart(uint32_t id)
 {
  // Replace this function with a non-weak implementation
 }
+
+#ifdef __cplusplus
+}
+#endif

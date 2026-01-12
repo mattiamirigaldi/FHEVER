@@ -179,7 +179,9 @@ module cpu_subsystem
         .irq_fast_i    (irq_i[31:16]),
         .irq_nm_i      (1'b0),
 
-        .debug_req_i (debug_req_i),
+        .debug_req_i(debug_req_i),
+        .dm_exception_addr_i(32'h0),
+        .dm_halt_addr_i(DM_HALTADDRESS),
         .crash_dump_o(),
 
         .fetch_enable_i(fetch_enable),
@@ -191,7 +193,6 @@ module cpu_subsystem
     assign irq_id_o  = '0;
 
   end else if (CPU_TYPE == cv32e40x) begin : gen_cv32e40x
-
 
     // instantiate the core
     cv32e40x_core #(
@@ -268,7 +269,7 @@ module cpu_subsystem
 
         // Fence.i flush handshake
         .fencei_flush_req_o(),
-        .fencei_flush_ack_i(1'b0),
+        .fencei_flush_ack_i(1'b1),
 
         // Debug interface
         .debug_req_i      (debug_req_i),

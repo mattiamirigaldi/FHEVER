@@ -13,13 +13,16 @@ module xilinx_core_v_mini_mcu_wrapper
     parameter CLK_LED_COUNT_LENGTH = 27
 ) (
 
+`ifdef FPGA_ZCU104
+    inout logic clk_300mhz_n,
+    inout logic clk_300mhz_p,
+`else
     inout logic clk_i,
+`endif
     inout logic rst_i,
 
-    //visibility signals
-    output logic rst_led,
-    output logic clk_led,
-    output logic clk_out,
+    output logic rst_led_o,
+    output logic clk_led_o,
 
     inout logic boot_select_i,
     inout logic execute_from_flash_i,
@@ -33,7 +36,7 @@ module xilinx_core_v_mini_mcu_wrapper
     inout logic uart_rx_i,
     inout logic uart_tx_o,
 
-    inout logic [17:0] gpio_io,
+    inout logic [13:0] gpio_io,
 
     output logic exit_value_o,
     inout  logic exit_valid_o,
@@ -45,6 +48,11 @@ module xilinx_core_v_mini_mcu_wrapper
     inout logic [3:0] spi_sd_io,
     inout logic spi_csb_o,
     inout logic spi_sck_o,
+
+    inout logic spi_slave_sck_io,
+    inout logic spi_slave_cs_io,
+    inout logic spi_slave_mosi_io,
+    inout logic spi_slave_miso_io,
 
     inout logic [3:0] spi2_sd_io,
     inout logic [1:0] spi2_csb_o,
@@ -75,10 +83,10 @@ module xilinx_core_v_mini_mcu_wrapper
 `endif
 
   // reset LED for debugging
-  assign rst_led = rst_n;
+  assign rst_led_o = rst_n;
 
   // counter to blink an LED
-  assign clk_led = clk_count[CLK_LED_COUNT_LENGTH-1];
+  assign clk_led_o = clk_count[CLK_LED_COUNT_LENGTH-1];
 
   always_ff @(posedge clk_gen or negedge rst_n) begin : clk_count_process
     if (!rst_n) begin
@@ -91,17 +99,23 @@ module xilinx_core_v_mini_mcu_wrapper
   // eXtension Interface
   if_xif #() ext_if ();
 
-  // clock output for debugging
-  assign clk_out = clk_gen;
-
+`ifdef FPGA_ZCU104
   xilinx_clk_wizard_wrapper xilinx_clk_wizard_wrapper_i (
-`ifdef FPGA_NEXYS
-      .clk_100MHz(clk_i),
-`else
-      .clk_125MHz(clk_i),
-`endif
+      .CLK_IN1_D_0_clk_n(clk_300mhz_n),
+      .CLK_IN1_D_0_clk_p(clk_300mhz_p),
       .clk_out1_0(clk_gen)
   );
+`elsif FPGA_NEXYS
+  xilinx_clk_wizard_wrapper xilinx_clk_wizard_wrapper_i (
+      .clk_100MHz(clk_i),
+      .clk_out1_0(clk_gen)
+  );
+`else  // FPGA PYNQ-Z2
+  xilinx_clk_wizard_wrapper xilinx_clk_wizard_wrapper_i (
+      .clk_125MHz(clk_i),
+      .clk_out1_0(clk_gen)
+  );
+`endif
 
   x_heep_system #(
       .X_EXT(X_EXT),
@@ -124,16 +138,18 @@ module xilinx_core_v_mini_mcu_wrapper
       .ext_core_data_resp_i('0),
       .ext_debug_master_req_o(),
       .ext_debug_master_resp_i('0),
-      .ext_dma_read_ch0_req_o(),
-      .ext_dma_read_ch0_resp_i('0),
-      .ext_dma_write_ch0_req_o(),
-      .ext_dma_write_ch0_resp_i('0),
-      .ext_dma_addr_ch0_req_o(),
-      .ext_dma_addr_ch0_resp_i('0),
+      .ext_dma_read_req_o(),
+      .ext_dma_read_resp_i('0),
+      .ext_dma_write_req_o(),
+      .ext_dma_write_resp_i('0),
+      .ext_dma_addr_req_o(),
+      .ext_dma_addr_resp_i('0),
       .ext_peripheral_slave_req_o(),
       .ext_peripheral_slave_resp_i('0),
+      .ext_ao_peripheral_req_i('0),
+      .ext_ao_peripheral_resp_o(),
       .external_subsystem_powergate_switch_no(),
-      .external_subsystem_powergate_switch_ack_ni(),
+      .external_subsystem_powergate_switch_ack_ni('0),
       .external_subsystem_powergate_iso_no(),
       .external_subsystem_rst_no(),
       .external_ram_banks_set_retentive_no(),
@@ -165,10 +181,10 @@ module xilinx_core_v_mini_mcu_wrapper
       .gpio_11_io(gpio_io[11]),
       .gpio_12_io(gpio_io[12]),
       .gpio_13_io(gpio_io[13]),
-      .gpio_14_io(gpio_io[14]),
-      .gpio_15_io(gpio_io[15]),
-      .gpio_16_io(gpio_io[16]),
-      .gpio_17_io(gpio_io[17]),
+      .spi_slave_sck_io(spi_slave_sck_io),
+      .spi_slave_cs_io(spi_slave_cs_io),
+      .spi_slave_miso_io(spi_slave_miso_io),
+      .spi_slave_mosi_io(spi_slave_mosi_io),
       .spi_flash_sd_0_io(spi_flash_sd_io[0]),
       .spi_flash_sd_1_io(spi_flash_sd_io[1]),
       .spi_flash_sd_2_io(spi_flash_sd_io[2]),
@@ -198,7 +214,11 @@ module xilinx_core_v_mini_mcu_wrapper
       .i2s_ws_io(i2s_ws_io),
       .i2s_sd_io(i2s_sd_io),
       .ext_dma_slot_tx_i('0),
-      .ext_dma_slot_rx_i('0)
+      .ext_dma_slot_rx_i('0),
+      .ext_dma_stop_i('0),
+      .intr_ext_peripheral_i('0),
+      .hw_fifo_done_i('0),
+      .dma_done_o()
   );
 
   assign exit_value_o = exit_value[0];
