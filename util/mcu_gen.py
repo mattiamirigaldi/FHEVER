@@ -737,7 +737,7 @@ def generate_xheep(args):
     if cpu_type == 'cv32e20':
         RV32VX = args.RV32VX
     else:
-        RV32VX = False
+        RV32VX = 0
     if args.VLEN != None and args.VLEN != "":
         VLEN = int(args.VLEN)
     else:
