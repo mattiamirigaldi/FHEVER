@@ -127,7 +127,6 @@ void test_mult_uint(void)
     for (size_t i = 0; i < 3; i++)
     {
         printf("\n-------------\n");
-        //printf("\nTest number: %zu\n\n", i);                      //rick
         printf("\nTest number: %u\n\n", (unsigned int)i);
         switch (i)
         {

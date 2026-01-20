@@ -221,7 +221,7 @@ void ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, 
     // -------------------------
     //      Load pk1, pk0
     // -------------------------
-    /*if (parms->pk_from_file)                          // rick: commentato perchè xheep non supporta le funzioni di gestione dei file
+    /*if (parms->pk_from_file)                          // NOTE: xheep does not support file I/O
     {
         load_pki(1, parms, pk_c1);
         load_pki(0, parms, pk_c0);

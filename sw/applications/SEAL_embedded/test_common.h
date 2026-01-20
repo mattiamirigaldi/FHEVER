@@ -338,11 +338,9 @@ static inline void print_test_banner(const char *test_name, const Parms *parms)
 {
     printf("***************************************************\n");
     printf("Running Test: %s\n", test_name);
-    /*printf("n: %zu, nprimes: %zu, scale: %0.2f\n", parms->coeff_count, parms->nprimes,        // rick
-           parms->scale);   */
     int int_scale = (int) parms->scale *100;
     printf("n: %lu, nprimes: %lu, scale: %d.%02d\n", parms->coeff_count, parms->nprimes,
-           int_scale/100, abs(int_scale)%100);                                                  // rick: %zu diventa %lu  e  %0.2f diventa %d.%02d
+           int_scale/100, abs(int_scale)%100);                                                  // NOTE: changed %zu to %lu  and  %0.2f to %d.%02d
     print_config(!parms->is_asymmetric);
     printf("***************************************************\n");
 }

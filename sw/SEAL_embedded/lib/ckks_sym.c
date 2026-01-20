@@ -171,8 +171,8 @@ void ckks_setup_s(const Parms *parms, uint8_t *seed, SE_PRNG *prng, ZZ *s)
         // -- TODO: Does not work to sample s for multi prime for now
         //    if s and index map share mem
     }
-    /*else                                                                      // rick: commento perchè qui carica secret key da file ma...
-    {                                                                           //       ... su xheep non supporta le unzioni per gestione dei file (fopen ,...)
+    /*else                                                                      // NOTE: here tries do load secret key from file but..
+    {                                                                           //       ... xheep does not support fopen,etc ,...)
         SE_UNUSED(prng);
         load_sk(parms, s);
     }       */

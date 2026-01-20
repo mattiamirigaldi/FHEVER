@@ -67,15 +67,13 @@ extern void _putchar(char character);
 /**
 The printf string for printing floating point values. Modify to change the printing precision.
 */
-//#define SE_PRINT_PREC_STR "%0.2f"                     // rick: commento
-#define SE_PRINT_PREC_STR "%d.%02d"                     // rick: modificato per stampare flotting point senza usare %f
+#define SE_PRINT_PREC_STR "%d.%02d"                     // modified to print floating point without %f
 
 /**
 The printf string for printing complex floating point values. Modify to change the printing
 precision.
 */
-// #define SE_PRINT_PREC_CMPLX_STR "%0.2f + %0.2fi"     // rick: commento
-#define SE_PRINT_PREC_CMPLX_STR "%d.%02d + %d.%02di"      // rick: modificato per stampare flotting point senza usare %f
+#define SE_PRINT_PREC_CMPLX_STR "%d.%02d + %d.%02di"       // modified to print floating point without %f
 
 /**
 Helper function to return the value of the print length == min(len, PRINT_LEN_SMALL)
@@ -178,15 +176,13 @@ static inline void print_poly_double_complex(const char *name, const double comp
     printf("%s : { ", name);
     for (PolySizeType i = 0; i < print_len; i++)
     {
-        int a_real_int_scaled = (int)(se_creal(a[i]) * 100);                    // rick: modificato per stampare flotting point senza usare %f
-        int a_imag_int_scaled = (int)(se_cimag(a[i]) * 100);                    // rick: modificato per stampare flotting point senza usare %f
+        int a_real_int_scaled = (int)(se_creal(a[i]) * 100);                     // modified to print floating point without %f
+        int a_imag_int_scaled = (int)(se_cimag(a[i]) * 100);                     // modified to print floating point without %f
         if (fabs(se_cimag(a[i])) > 0.0001) {
-            //printf(SE_PRINT_PREC_CMPLX_STR, se_creal(a[i]), se_cimag(a[i]));  // rick: commento perhè ho cambiato SE_PRINT_PREC_CMPLX_STR
-            printf(SE_PRINT_PREC_CMPLX_STR, a_real_int_scaled/100, abs(a_real_int_scaled)%100, a_imag_int_scaled/100, abs(a_imag_int_scaled)%100); // rick
+            printf(SE_PRINT_PREC_CMPLX_STR, a_real_int_scaled/100, abs(a_real_int_scaled)%100, a_imag_int_scaled/100, abs(a_imag_int_scaled)%100); 
         }
         else {
-            //printf(SE_PRINT_PREC_STR, se_creal(a[i]));                                        // rick: commento perhè ho cambiato SE_PRINT_PREC_STR
-            printf(SE_PRINT_PREC_STR, a_real_int_scaled/100, abs(a_real_int_scaled)%100);       // rick: modificato per stampare flotting point senza usare %f
+            printf(SE_PRINT_PREC_STR, a_real_int_scaled/100, abs(a_real_int_scaled)%100);       // modified to print floating point without %f
         }    
         print_comma(i, len);
     }
@@ -237,9 +233,8 @@ static inline void print_poly_flpt(const char *name, const flpt *a, PolySizeType
     se_assert(print_len == 8);
     for (PolySizeType i = 0; i < print_len; i++)
     {
-        //printf(SE_PRINT_PREC_STR, (flpt)a[i]);                        // rick: commento
-        int a_scaled = (int)(a[i] * 100);                               // rick 
-        printf(SE_PRINT_PREC_STR, a_scaled/100, abs(a_scaled)%100);     // rick: modificato per stampare flotting point senza usare %f
+        int a_scaled = (int)(a[i] * 100);                               // modified to print floating point without %f
+        printf(SE_PRINT_PREC_STR, a_scaled/100, abs(a_scaled)%100);     // modified to print floating point without %f
         print_comma(i, len);
     }
     print_end_string(print_len, len);
