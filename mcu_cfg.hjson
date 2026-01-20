@@ -7,6 +7,14 @@
 
     cpu_type: cv32e20
 
+    bus_type: onetoM
+
+    ram: {
+        address: 0x00000000, #only tried with 0, cannot be changed for now
+        numbanks: 4, #each bank is 32kB, cannot be changed for now
+        numbanks_interleaved: 0,
+    },
+
     linker_script: {
         stack_size: 0x800
         heap_size: 0x445c0

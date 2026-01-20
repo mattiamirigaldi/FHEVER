@@ -24,11 +24,18 @@ package core_v_mini_mcu_pkg;
   import addr_map_rule_pkg::*;
   import power_manager_pkg::*;
 
-  typedef enum logic [1:0] {
+  // Size in bytes of vector registers
+  localparam int unsigned VLEN = ${VLEN};
+  localparam int unsigned VAddrWidth = $clog2(VLEN/8);
+  localparam logic [31:0] VRF_START_ADDR_FULL = 32'h${ram_vrf_start_address};
+  localparam logic [31-VAddrWidth-5:0] VRF_START_ADDR = VRF_START_ADDR_FULL[31:VAddrWidth+5];
+  localparam bit RV32VX = 1'b${RV32VX};
+  typedef enum logic [2:0] {
     cv32e40p,
     cv32e20,
     cv32e40x,
-    cv32e40px
+    cv32e40px,
+    vcv32e20      // vector cve2 core for thesis
   } cpu_type_e;
 
   localparam cpu_type_e CpuType = ${cpu_type};

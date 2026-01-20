@@ -59,9 +59,99 @@ module cpu_subsystem
 
   if (CPU_TYPE == cv32e20) begin : gen_cv32e20
 
+<<<<<<< HEAD
     cve2_top #(
         .MHPMCounterNum('0)
+=======
+    cve2_xif_wrapper #(
+        .RV32E(1'b0),
+        .RV32VX(core_v_mini_mcu_pkg::RV32VX),
+        .VLEN(core_v_mini_mcu_pkg::VLEN),
+        .VRF_START_ADDR(32'($unsigned(core_v_mini_mcu_pkg::VRF_START_ADDR))),
+        .RV32M(cve2_pkg::RV32MSingleCycle),  // TODO: hardwired for now, find a cleverer way
+        .XInterface(1'b0)  // no xif needed
+>>>>>>> x-heep-cve2/fg/dev-cve2-integration
     ) cv32e20_i (
+        .clk_i(clk_i),
+        .rst_ni(rst_ni),
+        .test_en_i(1'b0),
+
+        .hart_id_i(32'h0),
+        .boot_addr_i(BOOT_ADDR),
+        .dm_exception_addr_i(32'h0),
+        .dm_halt_addr_i(DM_HALTADDRESS),
+
+        .instr_addr_o  (core_instr_req_o.addr),
+        .instr_req_o   (core_instr_req_o.req),
+        .instr_rdata_i (core_instr_resp_i.rdata),
+        .instr_gnt_i   (core_instr_resp_i.gnt),
+        .instr_rvalid_i(core_instr_resp_i.rvalid),
+
+        .data_addr_o  (core_data_req_o.addr),
+        .data_wdata_o (core_data_req_o.wdata),
+        .data_we_o    (core_data_req_o.we),
+        .data_req_o   (core_data_req_o.req),
+        .data_be_o    (core_data_req_o.be),
+        .data_rdata_i (core_data_resp_i.rdata),
+        .data_gnt_i   (core_data_resp_i.gnt),
+        .data_rvalid_i(core_data_resp_i.rvalid),
+
+        // CORE-V-XIF
+        // Compressed interface
+        .x_compressed_valid_o(xif_compressed_if.compressed_valid),
+        .x_compressed_ready_i(xif_compressed_if.compressed_ready),
+        .x_compressed_req_o  (xif_compressed_if.compressed_req),
+        .x_compressed_resp_i (xif_compressed_if.compressed_resp),
+
+        // Issue Interface
+        .x_issue_valid_o(xif_issue_if.issue_valid),
+        .x_issue_ready_i(xif_issue_if.issue_ready),
+        .x_issue_req_o  (xif_issue_if.issue_req),
+        .x_issue_resp_i (xif_issue_if.issue_resp),
+
+        // Commit Interface
+        .x_commit_valid_o(xif_commit_if.commit_valid),
+        .x_commit_o(xif_commit_if.commit),
+
+        // Memory Request/Response Interface
+        .x_mem_valid_i(xif_mem_if.mem_valid),
+        .x_mem_ready_o(xif_mem_if.mem_ready),
+        .x_mem_req_i  (xif_mem_if.mem_req),
+        .x_mem_resp_o (xif_mem_if.mem_resp),
+
+        // Memory Result Interface
+        .x_mem_result_valid_o(xif_mem_result_if.mem_result_valid),
+        .x_mem_result_o(xif_mem_result_if.mem_result),
+
+        // Result Interface
+        .x_result_valid_i(xif_result_if.result_valid),
+        .x_result_ready_o(xif_result_if.result_ready),
+        .x_result_i(xif_result_if.result),
+
+        .irq_software_i(irq_i[3]),
+        .irq_timer_i   (irq_i[7]),
+        .irq_external_i(irq_i[11]),
+        .irq_fast_i    (irq_i[31:16]),
+
+        .debug_req_i(debug_req_i),
+        .debug_halted_o(),
+        .fetch_enable_i(fetch_enable),
+
+        .core_sleep_o
+    );
+
+    assign irq_ack_o = '0;
+    assign irq_id_o  = '0;
+
+  end else if (CPU_TYPE == vcv32e20) begin : gen_vcv32e20
+
+    vcve2_top #(
+`ifndef POST_SYN_SIM
+        .DmHaltAddr(DM_HALTADDRESS),
+        .DmExceptionAddr('0),
+        .VLEN(core_v_mini_mcu_pkg::VLEN)
+`endif  // POST_SYN_SIM
+    ) vcv32e20_i (
         .clk_i (clk_i),
         .rst_ni(rst_ni),
 
@@ -108,6 +198,7 @@ module cpu_subsystem
     assign irq_id_o  = '0;
 
   end else if (CPU_TYPE == cv32e40x) begin : gen_cv32e40x
+
 
     // instantiate the core
     cv32e40x_core #(

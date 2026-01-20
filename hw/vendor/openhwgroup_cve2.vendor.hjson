@@ -6,8 +6,13 @@
   target_dir: "openhwgroup_cv32e20",
 
   upstream: {
+<<<<<<< HEAD
     url: "https://github.com/openhwgroup/cve2.git",
     rev: "9df7ab1babe0cafc48a18a560d50759ccc79e62f",
+=======
+    url: "git@git.vlsilab.polito.it:flavia.guella/cve2_vector.git",
+    rev: "fg/dev-addr-mode",
+>>>>>>> x-heep-cve2/fg/dev-cve2-integration
   },
 
   patch_dir: "patches/openhwgroup_cv32e20",
@@ -21,6 +26,9 @@
     "doc",
     "shared",
     "syn",
+    "pnr",
+    "build",
+    "asic",
     "util",
     "scripts",
     "vendor/eembc_coremark",

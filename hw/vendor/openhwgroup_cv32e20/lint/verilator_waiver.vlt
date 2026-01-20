@@ -10,7 +10,7 @@
 // Otherwise, only global waivers are applied, but not file-specific waivers.
 
 `verilator_config
-lint_off -rule PINCONNECTEMPTY
+//lint_off -rule PINCONNECTEMPTY
 
 // We have some boolean top-level parameters in e.g. cve2_core_tracing.sv.
 // When building with fusesoc, these get set with defines like
@@ -70,7 +70,19 @@ lint_off -file "*/lowrisc_prim_*/rtl/*.sv"
 
 lint_off -rule UNUSED -file "*/rtl/cve2_top_tracing.sv" -match "*RndCnstLfsrSeed*"
 lint_off -rule UNUSED -file "*/rtl/cve2_top_tracing.sv" -match "*RndCnstLfsrPerm*"
-lint_off -rule DECLFILENAME -file "*/bhv/cve2_sim_clock_gate.sv" -match "Filename 'cve2_sim_clock_gate' does not match MODULE name: 'cve2_clock_gate'"
 lint_off -rule UNOPTFLAT -file "*/rtl/cve2_core.sv" -match "Signal unoptimizable: Feedback to clock or circular logic: 'cve2_top.u_cve2_core.irqs'"
 lint_off -rule UNUSED -file "*/rtl/cve2_wb.sv" -match "Signal is not used: 'clk_i'*"
 lint_off -rule UNUSED -file "*/rtl/cve2_wb.sv" -match "Signal is not used: 'rst_ni'*"
+
+
+// CSR width
+lint_off -rule WIDTH -file "*/rtl/cve2_cs_registers.sv"
+lint_off -rule BLKSEQ -file "*/rtl/cve2_cs_registers.sv"
+lint_off -rule UNUSED -file "*/rtl/cve2_cs_registers.sv"
+
+// Due to RVFI
+lint_off -rule WIDTH -file "*/rtl/cve2_core.sv"
+lint_off -rule UNUSED -file "*/rtl/cve2_core.sv" -match "Signal is not used: 'rvfi_instr_if'"
+lint_off -rule UNUSED -file "*/rtl/cve2_cs_registers.sv" -match "Signal is not used: 'rvfi_csr_if'"
+
+lint_off -rule UNUSED -file "*/rtl/cve2_id_stage.sv" -match "Signal is not used: 'hart_id_i'"

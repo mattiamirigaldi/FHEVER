@@ -736,13 +736,18 @@ def main():
 
     # Parse arguments.
 
-    parser.add_argument(
-        "--cpu",
-        metavar="cv32e20,cv32e40p,cv32e40x,cv32e40px",
-        nargs="?",
-        default="",
-        help="CPU type (default value from cfg file)",
-    )
+    parser.add_argument('--VLEN',
+                        metavar="128, 256, 512, 1024",
+                        help="Size of vector registers in bytes")
+    parser.add_argument('--RV32VX',
+                        default="0",
+                        help="Size of vector registers in bytes")
+
+    parser.add_argument("--cpu",
+                        metavar="cv32e20,cv32e40p,cv32e40x,cv32e40px",
+                        nargs='?',
+                        default="",
+                        help="CPU type (default value from cfg file)")
 
     parser.add_argument(
         "--bus",
@@ -842,6 +847,16 @@ def main():
     outfile = args.outfile
 
     config_override = x_heep_gen.system.Override(None, None, None)
+
+    if args.VLEN != None and args.VLEN != '':
+        VLEN = int(args.VLEN)
+    else:
+        VLEN = 128
+    
+    if args.RV32VX != None and args.RV32VX != '':
+        RV32VX = int(args.RV32VX)
+    else:
+        RV32VX = 0
 
     if args.cpu != None and args.cpu != "":
         cpu_type = args.cpu
@@ -1392,6 +1407,8 @@ def main():
         bondpad_offsets = None
 
     kwargs = {
+        "VLEN"                             : VLEN,
+        "RV32VX"                           : RV32VX,
         "xheep": xheep,
         "cpu_type": cpu_type,
         "cve2_rv32e": cve2_rv32e,
