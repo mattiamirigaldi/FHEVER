@@ -1,6 +1,5 @@
 // Copyright (c) 2025 Eclipse Foundation
 // Copyright lowRISC contributors.
-// Copyright 2025 OpenHW Group.
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -72,10 +71,7 @@ module cve2_top_tracing import cve2_pkg::*; #(
 
   // Debug Interface
   input  logic                         debug_req_i,
-<<<<<<< HEAD
-=======
   output logic                         debug_halted_o,
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
   input  logic [31:0]                  dm_halt_addr_i,
   input  logic [31:0]                  dm_exception_addr_i,
   output crash_dump_t                  crash_dump_o,
@@ -189,10 +185,7 @@ module cve2_top_tracing import cve2_pkg::*; #(
     .irq_nm_i,
 
     .debug_req_i,
-<<<<<<< HEAD
-=======
     .debug_halted_o,
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
     .dm_halt_addr_i,
     .dm_exception_addr_i,
     .crash_dump_o,

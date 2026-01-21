@@ -2,7 +2,6 @@
 // Copyright 2023 OpenHW Group.
 // Copyright lowRISC contributors.
 // Copyright 2018 ETH Zurich and University of Bologna, see also CREDITS.md.
-// Copyright 2025 OpenHW Group.
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -19,16 +18,12 @@ module cve2_top import cve2_pkg::*; #(
   parameter int unsigned MHPMCounterNum   = 10,
   parameter int unsigned MHPMCounterWidth = 40,
   parameter bit          RV32E            = 1'b0,
-<<<<<<< HEAD
-  parameter rv32m_e      RV32M            = RV32MFast
-=======
   parameter rv32m_e      RV32M            = RV32MSingleCycle,
   // Enable custom vector extension support
-  parameter bit          RV32VX           = 1'b1,
+  parameter bit          RV32VX           = 1'b0,
   parameter int unsigned VLEN             = cve2_pkg::VLENb,
-  parameter int unsigned VRF_START_ADDR   = cve2_pkg::VRF_START_ADDR,
+  parameter int unsigned VRF_START_ADDR   = cve2_pkg::VRF_START_ADDR_FULL,
   parameter bit          XInterface       = 1'b0
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
 ) (
   // Clock and Reset
   input  logic                         clk_i,
@@ -87,10 +82,7 @@ module cve2_top import cve2_pkg::*; #(
 
   // Debug Interface
   input  logic                         debug_req_i,
-<<<<<<< HEAD
-=======
   output logic                         debug_halted_o,
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
   input  logic [31:0]                  dm_halt_addr_i,
   input  logic [31:0]                  dm_exception_addr_i,
   output crash_dump_t                  crash_dump_o,
@@ -197,12 +189,8 @@ module cve2_top import cve2_pkg::*; #(
     .VLEN             (VLEN),
     .VRF_START_ADDR   (VRF_START_ADDR),
     .DbgTriggerEn     (DbgTriggerEn),
-<<<<<<< HEAD
-    .DbgHwBreakNum    (DbgHwBreakNum)
-=======
     .DbgHwBreakNum    (DbgHwBreakNum),
     .XInterface       (XInterface)
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
   ) u_cve2_core (
     .clk_i(clk),
     .rst_ni,
@@ -255,10 +243,7 @@ module cve2_top import cve2_pkg::*; #(
     .irq_pending_o(irq_pending),
 
     .debug_req_i,
-<<<<<<< HEAD
-=======
     .debug_halted_o,
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
     .dm_halt_addr_i,
     .dm_exception_addr_i,
     .crash_dump_o,

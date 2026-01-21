@@ -8,12 +8,7 @@
 {
   upstream:
   {
-<<<<<<< HEAD
-    url: https://github.com/openhwgroup/cve2.git
-    rev: 9df7ab1babe0cafc48a18a560d50759ccc79e62f
-=======
     url: git@git.vlsilab.polito.it:flavia.guella/cve2_vector.git
-    rev: dd5eb09c4938e19841a847783aabd973caeae0d3
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
+    rev: b4fba99202da266ec4279ad860e2854677a4c334
   }
 }

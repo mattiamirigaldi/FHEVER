@@ -13,8 +13,10 @@ package cve2_pkg;
   // Vector Extension //
   //////////////////////
 
-  parameter logic [31:0] VLENb          = 32'd256; // Vector register file length in bits
-  parameter logic [31:0] VRF_START_ADDR = 32'h0001; //align to 0x10000 according to linker
+  localparam logic [31:0] VLENb               = 32'd2056; // Vector register file length in bits
+  localparam int unsigned VAddrWidth          = $clog2(VLENb / 8);
+  localparam logic [31:0] VRF_START_ADDR_FULL = 32'h00020000;
+  
   // Vector register file states
   typedef enum logic [3:0]{
     VRF_IDLE,
@@ -721,8 +723,6 @@ package cve2_pkg;
     rvfi_csr_elmt_t pmpaddr15;
   } rvfi_csr_t;
 
-<<<<<<< HEAD
-=======
   // CV-X-IF
   parameter int unsigned X_NUM_RS       = 2;
   parameter int unsigned X_ID_WIDTH     = 4;
@@ -775,6 +775,5 @@ package cve2_pkg;
   } x_result_t;
 
 
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
 endpackage
 

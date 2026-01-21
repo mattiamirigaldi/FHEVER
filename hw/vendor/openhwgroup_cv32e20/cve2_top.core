@@ -81,11 +81,6 @@ targets:
       - tool_verilator ? (files_lint_verilator)
       - tool_veriblelint ? (files_lint_verible)
       - files_rtl
-<<<<<<< HEAD
-      - target_sim ? (files_clk_gate)
-      - target_sim_sc ? (files_clk_gate)
-=======
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
     toplevel: cve2_top
     parameters:
       - tool_vivado ? (FPGA_XILINX=true)
@@ -93,7 +88,7 @@ targets:
   asic_synthesis:
     filesets:
       - files_rtl
-      - files_tsmc65
+      - "cve2_synth ? (files_tsmc65)"
     parameters:
       - SYNTHESIS=true
     default_tool: design_compiler

@@ -1448,8 +1448,6 @@ import cve2_pkg::*;
 
 `ifdef RVFI
     logic [63:0] mstatus_extended_read, mie_extended_read, mip_extended_read, mcause_extended_read;
-<<<<<<< HEAD
-=======
     struct packed {
       logic clk;
       logic reset_n;
@@ -1471,7 +1469,6 @@ import cve2_pkg::*;
       logic [63:0]   rvfi_csr_rdata;
       logic [63:0]   rvfi_csr_wdata;
     } rvfi_csr_if;
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
 
     // Extended Reads
     assign  mstatus_extended_read[CSR_MSTATUS_MIE_BIT]                              = mstatus_q.mie;
@@ -1489,11 +1486,7 @@ import cve2_pkg::*;
     assign mip_extended_read[CSR_MEIX_BIT]                       = mip.irq_external;
     assign mip_extended_read[CSR_MFIX_BIT_HIGH:CSR_MFIX_BIT_LOW] = mip.irq_fast;
 
-<<<<<<< HEAD
-    assign mcause_extended_read = {mcause_q[6], 25'b0, mcause_q[5:0]};
-=======
     assign mcause_extended_read = {32'b0, mcause_q[6], 25'b0, mcause_q[5:0]};
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
 
     // Extended Writes
     logic [63:0] mstatus_extended_write, mie_extended_write, mcause_extended_write;
@@ -1509,11 +1502,7 @@ import cve2_pkg::*;
     assign  mstatus_extended_write[CSR_MSTATUS_MPRV_BIT]                             = mstatus_d.mprv;
     assign  mstatus_extended_write[CSR_MSTATUS_TW_BIT]                               = mstatus_d.tw;
 
-<<<<<<< HEAD
-    assign mcause_extended_write = {mcause_d[6], 25'b0, mcause_d[5:0]};
-=======
     assign mcause_extended_write = {32'b0, mcause_d[6], 25'b0, mcause_d[5:0]};
->>>>>>> x-heep-cve2/fg/dev-cve2-integration
 
     wire [63:0] rvfi_csr_bypass;
 
