@@ -27,9 +27,9 @@ package core_v_mini_mcu_pkg;
   // Size in bytes of vector registers
   localparam int unsigned VLEN = ${VLEN};
   localparam int unsigned VAddrWidth = $clog2(VLEN/8);
-  localparam logic [31:0] VRF_START_ADDR_FULL = 32'h${ram_vrf_start_address};
+  localparam logic [31:0] VRF_START_ADDR_FULL = 32'h00020000;// TODO: find a way to retrieve this param 32'h{ram_vrf_start_address};
   localparam logic [31-VAddrWidth-5:0] VRF_START_ADDR = VRF_START_ADDR_FULL[31:VAddrWidth+5];
-  localparam bit RV32VX = 1'b${RV32VX};
+  localparam bit RV32VX = 1'b${cve2_rv32vx};
   typedef enum logic [2:0] {
     cv32e40p,
     cv32e20,
@@ -158,7 +158,6 @@ package core_v_mini_mcu_pkg;
 
 % if dma.get_num_master_ports() > 1:
   localparam int DMA_XBAR_MASTERS [DMA_NUM_MASTER_PORTS] = '{${dma.get_xbar_array()[::-1]}};
-
 % else:
   localparam int DMA_XBAR_MASTERS [DMA_NUM_MASTER_PORTS] = '{${dma.get_xbar_array()}};
 % endif
@@ -170,7 +169,6 @@ package core_v_mini_mcu_pkg;
   localparam logic [31:0] ${peripheral.get_name().upper()}_SIZE = 32'h${hex(peripheral.get_length())[2:]};
   localparam logic [31:0] ${peripheral.get_name().upper()}_END_ADDRESS = ${peripheral.get_name().upper()}_START_ADDRESS + ${peripheral.get_name().upper()}_SIZE;
   localparam logic [31:0] ${peripheral.get_name().upper()}_IDX = 32'd${loop.index};
-  
 % endfor
 
   localparam addr_map_rule_t [AO_PERIPHERALS-1:0] AO_PERIPHERALS_ADDR_RULES = '{
@@ -187,11 +185,10 @@ package core_v_mini_mcu_pkg;
   localparam logic [7:0] DMA_CH${i}_SIZE = 8'h${hex((dma.get_ch_length()) >> 8)[2:]};
   localparam logic [7:0] DMA_CH${i}_END_ADDRESS = DMA_CH${i}_START_ADDRESS + DMA_CH${i}_SIZE;
   localparam logic [7:0] DMA_CH${i}_IDX = 8'd${i};
-
 % endfor
 
   localparam addr_map_rule_8bit_t [DMA_CH_NUM-1:0] DMA_ADDR_RULES = '{
-  % for i in range(dma.get_num_channels()):
+% for i in range(dma.get_num_channels()):
       '{ idx: DMA_CH${i}_IDX, start_addr: DMA_CH${i}_START_ADDRESS, end_addr: DMA_CH${i}_END_ADDRESS }${"," if not loop.last else ""}
 % endfor
   };
@@ -210,8 +207,8 @@ package core_v_mini_mcu_pkg;
   localparam logic [31:0] ${peripheral.get_name().upper()}_SIZE = 32'h${hex(peripheral.get_length())[2:]};
   localparam logic [31:0] ${peripheral.get_name().upper()}_END_ADDRESS = ${peripheral.get_name().upper()}_START_ADDRESS + ${peripheral.get_name().upper()}_SIZE;
   localparam logic [31:0] ${peripheral.get_name().upper()}_IDX = 32'd${loop.index};
-  
 % endfor
+
   localparam addr_map_rule_t [PERIPHERALS-1:0] PERIPHERALS_ADDR_RULES = '{
 % for peripheral in user_peripheral_domain.get_peripherals():
       '{ idx: ${peripheral.get_name().upper()}_IDX, start_addr: ${peripheral.get_name().upper()}_START_ADDRESS, end_addr: ${peripheral.get_name().upper()}_END_ADDRESS }${"," if not loop.last else ""}

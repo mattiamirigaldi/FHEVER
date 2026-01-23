@@ -1,20 +1,54 @@
-// Copyright 2020 ETH Zurich and University of Bologna.
-// Solderpad Hardware License, Version 0.51, see LICENSE for details.
-// SPDX-License-Identifier: SHL-0.51
-// Derived from Occamy: https://github.com/pulp-platform/snitch/blob/master/hw/system/occamy/src/occamy_cfg.hjson
-// Peripherals configuration for core-v-mini-mcu.
 {
+    ram_address: 0
+    bus_type: "onetoM"
+    ram_banks: {
+        code_and_data: {
+            num: 4
+            sizes: [64]
+        }
+    }
+
+    linker_sections:
+    [
+        {
+            name: code
+            start: 0x0
+            size: 0x00010000 
+            # 64 KB
+        }
+        {
+            name: data 
+            start: 0x00010000
+            size: 0x00010000  
+            # 64 KB
+        }
+        {
+            name: vrf
+            start: 0x00020000
+            size: 0x00010000  
+            # 64 KB (using remaining space)
+        }
+    ]
+
+
+    // Copyright 2020 ETH Zurich and University of Bologna.
+    // Solderpad Hardware License, Version 0.51, see LICENSE for details.
+    // SPDX-License-Identifier: SHL-0.51
+    // Derived from Occamy: https://github.com/pulp-platform/snitch/blob/master/hw/system/occamy/src/occamy_cfg.hjson
+    // Peripherals configuration for core-v-mini-mcu.
 
     cpu_type: cv32e20
+    cve2_rv32m: cve2_pkg::RV32MSingleCycle
 
     linker_script: {
         stack_size: 0x800
-        heap_size: 0x17a4bc
+        heap_size: 0x8000
     }
 
     debug: {
         address: 0x10000000
         length:  0x00100000
+        has_spi_slave: "yes"
     }
 
     ao_peripherals: {
@@ -41,14 +75,14 @@
             offset:  0x00030000
             length:  0x00010000
             ch_length:    0x100
-            num_channels:   0x1
-            num_master_ports: 0x1
-            num_channels_per_master_port: 0x1
+            num_channels:   0x4
+            num_master_ports: 0x2
+            num_channels_per_master_port: 0x2
             fifo_depth: 0x4
-            addr_mode_en: "no"
-            subaddr_mode_en: "no"
-            hw_fifo_mode_en: "no"
-            zero_padding_en: "no"
+            addr_mode_en: "yes"
+            subaddr_mode_en: "yes"
+            hw_fifo_mode_en: "yes"
+            zero_padding_en: "yes"
             path:    "./hw/ip/dma/data/dma.hjson"
         }
         power_manager: {
@@ -90,50 +124,52 @@
         rv_plic: {
             offset:  0x00000000
             length:  0x00010000
-            is_included: "no"
+            is_included: "yes"
             path:    "./hw/vendor/lowrisc_opentitan/hw/ip/rv_plic/data/rv_plic.hjson"
         }
         spi_host: {
             offset:  0x00010000
             length:  0x00010000
-            is_included: "no"
+            is_included: "yes"
             path:    "./hw/vendor/lowrisc_opentitan_spi_host/data/spi_host.hjson"
         }
         gpio: {
             offset:  0x00020000
             length:  0x00010000
-            is_included: "no"
+            is_included: "yes"
             path:    "./hw/vendor/pulp_platform_gpio/gpio_regs.hjson"
         }
         i2c: {
             offset:  0x00030000
             length:  0x00010000
-            is_included: "no"
+            is_included: "yes"
             path:    "./hw/vendor/lowrisc_opentitan/hw/ip/i2c/data/i2c.hjson"
         }
         rv_timer: {
             offset:  0x00040000
             length:  0x00010000
-            is_included: "no"
+            is_included: "yes"
             path:    "./hw/vendor/lowrisc_opentitan/hw/ip/rv_timer/data/rv_timer.hjson"
         }
         spi2: {
             offset:  0x00050000
             length:  0x00010000
-            is_included: "no"
+            is_included: "yes"
         }
         pdm2pcm: {
             offset:  0x00060000
             length:  0x00010000
             is_included: "no"
             path:    "./hw/ip/pdm2pcm/data/pdm2pcm.hjson"
+            cic_only: 0x1
         }
         i2s: {
             offset:  0x00070000
             length:  0x00010000
-            is_included: "no"
+            is_included: "yes"
             path:    "./hw/ip/i2s/data/i2s.hjson"
         }
+
     }
 
     flash_mem: {

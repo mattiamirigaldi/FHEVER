@@ -285,6 +285,7 @@ targets:
   default: &default_target
     filesets:
     - files_rtl_generic
+    - "!integrated_heep? (x_heep_system)"
     - target_sim ? (rtl-simulation)
     - target_sim ? (tool_verilator? (files_verilator_waiver))
     - target_sim_sc ? (rtl-simulation)
@@ -307,7 +308,7 @@ targets:
     - tool_modelsim? (tb-sv)
     - tool_vcs? (tb-sv)
     - tool_xcelium? (tb-sv)
-    - "!integrated_heep? (x_heep_system)"
+    #- "!integrated_heep? (x_heep_system)"
     toplevel:
     - tool_modelsim? (tb_top)
     - tool_vcs? (tb_top)
