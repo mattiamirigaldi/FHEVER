@@ -69,7 +69,7 @@ module cpu_subsystem
 % if cve2_rv32vx:
         .RV32VX(core_v_mini_mcu_pkg::RV32VX),
         .VLEN(core_v_mini_mcu_pkg::VLEN),
-        .VRF_START_ADDR(32'($unsigned(core_v_mini_mcu_pkg::VRF_START_ADDR))),
+        .VRF_START_ADDR(32'($unsigned(core_v_mini_mcu_pkg::VRF_START_ADDR_FULL))),
 % endif
         .XInterface(1'b0)  // no xif needed
     ) cv32e20_i (

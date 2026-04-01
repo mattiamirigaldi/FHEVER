@@ -222,7 +222,9 @@ module cve2_core import cve2_pkg::*; #(
   logic [31:0] vrf_rdata_c; // Third read port of vector register file
   logic [3:0] vrf_sel_operation; // Number of operands needed for current vector operation
   logic vrf_memory_op; // Signal indicating that the vector operation is a memory operation
+  logic vrf_if_ex_stall;
   logic vrf_mult_ops; // Signal indicating that the VRF memory accesses will be interleaved
+  logic vrf_multicycle_op; // Signal indicating that the vector operation takes multiple cycles
   logic vector_done; // Signal indicating that the vector operation is done
   vsew_e vrf_vsew;
   vlmul_e vrf_vlmul;
@@ -583,6 +585,7 @@ module cve2_core import cve2_pkg::*; #(
     .vrf_wdata_o(vrf_wdata_id),
     .vrf_sel_operation_o(vrf_sel_operation),
     .vrf_memory_op_o(vrf_memory_op),
+    .vrf_multicycle_op_o(vrf_multicycle_op),
     .vrf_mult_ops_o(vrf_mult_ops),
     .vector_done_i(vector_done),
     // Slide instructions
@@ -684,6 +687,7 @@ module cve2_core import cve2_pkg::*; #(
     // Vector extension
     .vec_instr_i(vrf_req),
     .mem_op_i(vrf_memory_op),
+    .vrf_if_stall_i(vrf_if_ex_stall), // stall signal from VRF interface for multicycle ops
     .vsew_i(vsew_q),
 
     // Outputs
@@ -922,11 +926,17 @@ module cve2_core import cve2_pkg::*; #(
   logic outstanding_load_id;
   logic outstanding_store_id;
 
-  assign outstanding_load_id  = id_stage_i.instr_executing & id_stage_i.lsu_req_dec &
-                                ~id_stage_i.lsu_we;
-  assign outstanding_store_id = id_stage_i.instr_executing & id_stage_i.lsu_req_dec &
-                                id_stage_i.lsu_we;
-
+  if (RV32VX) begin : gen_asserts_with_vx
+    assign outstanding_load_id  = id_stage_i.instr_executing & id_stage_i.lsu_req_dec & ~id_stage_i.lsu_we  |
+                                  (id_stage_i.instr_executing & ~id_stage_i.vrf_we_id_o & vrf_memory_op | id_stage_i.vrf_req_o);
+    assign outstanding_store_id = id_stage_i.instr_executing & id_stage_i.lsu_req_dec & id_stage_i.lsu_we | 
+                                  (id_stage_i.instr_executing & id_stage_i.vrf_we_id_o & vrf_memory_op | id_stage_i.vrf_req_o);
+  end else begin : gen_asserts_no_vx
+    assign outstanding_load_id  = id_stage_i.instr_executing & id_stage_i.lsu_req_dec &
+                                  ~id_stage_i.lsu_we;
+    assign outstanding_store_id = id_stage_i.instr_executing & id_stage_i.lsu_req_dec &
+                                  id_stage_i.lsu_we;
+  end
   // Without writeback stage only look into whether load or store is in ID to determine if
   // a response is expected.
   assign outstanding_load_resp  = outstanding_load_id;
@@ -994,6 +1004,7 @@ module cve2_core import cve2_pkg::*; #(
       // LSU control signals
       .data_load_addr_o(lsu_if_load_addr),
       .lsu_gnt_i(vrf_lsu_gnt),
+      .lsu_offset_i(lsu_if_addr[1:0]),
 
       // AGU signals
       .agu_load_o(agu_load),
@@ -1007,6 +1018,8 @@ module cve2_core import cve2_pkg::*; #(
       .memory_op_i(vrf_memory_op),
       .unit_stride_i(unit_stride),
       .mult_ops_i(vrf_mult_ops),
+      .multicycle_op_i(vrf_multicycle_op),
+      .ex_stall_o(vrf_if_ex_stall),
       .vector_done_o(vector_done),
       // Slide
       .slide_op_i(vrf_slide_op),
@@ -1038,6 +1051,7 @@ module cve2_core import cve2_pkg::*; #(
     assign agu_incr    = 1'b0;
     assign vector_done = 1'b0; //TODO: check
     assign vrf_lsu_req = 1'b0;
+    assign vrf_if_ex_stall = 1'b0;
   end
   if (RV32VX) begin : agu_if_block
     // AGU, translates the VR numbero to a memory address
@@ -1201,10 +1215,10 @@ module cve2_core import cve2_pkg::*; #(
     );
   end else begin : gen_no_csr_vec
     // Hardwire all outputs to 0 
-    assign vrf_vsew = 3'b0;
-    assign vrf_vlmul = 2'b0;
+    assign vrf_vsew = vsew_e'(0);
+    assign vrf_vlmul = vlmul_e'(0);
     assign vl_d = 32'b0;
-    assign vsew_q = 3'b0;
+    assign vsew_q = vsew_e'(0);
     //assign vlmul_q = 2'b0;
     assign vl_q = 32'b0;
     assign illegal_vec_csr_insn = 1'b0;

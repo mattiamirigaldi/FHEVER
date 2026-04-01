@@ -3,8 +3,8 @@
     bus_type: "onetoM"
     ram_banks: {
         code_and_data: {
-            num: 4
-            sizes: [64]
+            num: 16
+            sizes: [32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32]
         }
     }
 
@@ -19,12 +19,12 @@
         {
             name: data 
             start: 0x00010000
-            size: 0x00010000  
-            # 64 KB
+            size: 0x00060000  
+            # 384 KB
         }
         {
             name: vrf
-            start: 0x00020000
+            start: 0x00070000
             size: 0x00010000  
             # 64 KB (using remaining space)
         }
@@ -41,8 +41,8 @@
     cve2_rv32m: cve2_pkg::RV32MSingleCycle
 
     linker_script: {
-        stack_size: 0x800
-        heap_size: 0x8000
+        stack_size: 0x8000
+        heap_size: 0x40000
     }
 
     debug: {

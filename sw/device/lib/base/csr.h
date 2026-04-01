@@ -103,7 +103,7 @@ void mock_csr_clear_bits(uint32_t addr, uint32_t mask);
   do {                                                         \
     CSR_STATIC_ASSERT(sizeof(*dest) == sizeof(uint32_t),       \
                       "dest must point to a 4-byte variable"); \
-    asm volatile("csrr %0, %1;" : "=r"(*dest) : "i"(csr));     \
+    asm volatile("csrr %0, %1;" : "=r"(*dest) : "i"(csr) :"memory");     \
   } while (false)
 
 #define CSR_WRITE_IMPL(csr, val)                       \

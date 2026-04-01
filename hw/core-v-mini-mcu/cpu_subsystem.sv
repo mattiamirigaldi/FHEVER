@@ -63,7 +63,7 @@ module cpu_subsystem
         .RV32M(cve2_pkg::RV32MSingleCycle),
         .RV32VX(core_v_mini_mcu_pkg::RV32VX),
         .VLEN(core_v_mini_mcu_pkg::VLEN),
-        .VRF_START_ADDR(32'($unsigned(core_v_mini_mcu_pkg::VRF_START_ADDR))),
+        .VRF_START_ADDR(32'($unsigned(core_v_mini_mcu_pkg::VRF_START_ADDR_FULL))),
         .XInterface(1'b0)  // no xif needed
     ) cv32e20_i (
         .clk_i(clk_i),

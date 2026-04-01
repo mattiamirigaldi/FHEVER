@@ -13,16 +13,25 @@ package cve2_pkg;
   // Vector Extension //
   //////////////////////
 
-  parameter logic [31:0] VLENb          = 32'd256; // Vector register file length in bits
-  parameter logic [31:0] VRF_START_ADDR = 32'h0001; //aligned to VRF dimension
+  localparam logic [31:0] VLENb               = 32'd2056; // Vector register file length in bits
+  localparam int unsigned VAddrWidth          = $clog2(VLENb / 8);
+  localparam logic [31:0] VRF_START_ADDR_FULL = 32'h00020000;
+  
   // Vector register file states
-  typedef enum logic [3:0]{
+  typedef enum logic [4:0]{
     VRF_IDLE,
     VRF_START,
     VRF_INT_READ1,
     VRF_INT_READ2,
     VRF_INT_READ3,
     VRF_INT_WRITE,
+    VRF_MC_READ1,
+    VRF_MC_READ2,
+    VRF_MC_WRITE,
+    VRF_MC_READ,
+    VRF_MC_WRITE_SINGLE,
+    VRF_MC_READ_FIRST,
+    ERR_STATE,
     VRF_LOAD_SLIDE,
     VRF_READ,
     VRF_WRITE,
@@ -162,6 +171,8 @@ package cve2_pkg;
     ALU_LTU,
     ALU_GE,
     ALU_GEU,
+    ALU_GT,
+    ALU_GTU,
     ALU_EQ,
     ALU_NE,
     // RV32B

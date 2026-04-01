@@ -1,0 +1,134 @@
+$You are executing from: /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded
+USING MINICONDA core-v-mini-mcu
+rm -rf sw/build
+make[1]: Entering directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw'
+Re-run cmake no build system arguments
+-- The ASM compiler identification is GNU
+-- Found assembler: /software/riscv/riscv32-cve2_vector/bin/riscv32-unknown-elf-gcc
+-- The C compiler identification is GNU 15.2.0
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /software/riscv/riscv32-cve2_vector/bin/riscv32-unknown-elf-gcc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /software/riscv/riscv32-cve2_vector/bin/riscv32-unknown-elf-g++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+[35mInternal application[m
+[33mCompiler/linker flags:     -march=rv32imczve32x_zicsr     -w -O2 -g  -nostdlib      -ffunction-sections     -DHOST_BUILD     -DON_CHIP     -DINTERNAL_CRTO     -DportasmHANDLE_INTERRUPT=vSystemIrqHandler    -O0  [m
+[35mLinked files: /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/crt/crt0.S                      /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/crt/vectors.S                                            /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/bsp/w25q/w25q.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/base/memory.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/base/mmio.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/dma/dma.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/fast_intr_ctrl/fast_intr_ctrl.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/gpio/gpio.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/i2c/i2c.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/i2s/i2s.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/im2col_spc/im2col.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/pad_control/pad_control.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/power_manager/power_manager.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/rv_plic/rv_plic.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/rv_timer/rv_timer.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/soc_ctrl/soc_ctrl.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/spi_host/spi_host.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/uart/uart.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/runtime/core_v_mini_mcu.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/runtime/handler.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/runtime/init.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/runtime/syscalls.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/sdk/dma/dma_sdk.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/sdk/spi/spi_sdk.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/sdk/spi_slave/spi_slave_sdk.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/sdk/timer/timer_sdk.c    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/power_manager/power_manager_cpu_restore.S    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/power_manager/power_manager_cpu_store.S    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/runtime/heap.cpp    /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/runtime/syscalls_cpp.cpp    [m
+[35mLinker file: /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/linker/link.ld[m
+[35mLib Folder RISCV-GCC: /software/riscv/riscv32-cve2_vector/riscv32-unknown-elf/lib[m
+-- Configuring done (0.3s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build
+Build
+make -s -C build
+make[2]: Entering directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[3]: Entering directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[4]: Entering directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[4]: Leaving directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[4]: Entering directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+[  4%] Building C object CMakeFiles/main.elf.dir/applications/vv_prova/main.c.obj
+[  9%] Linking C executable main.elf
+Invoking: GCC C Disassemble ( CMakeFiles/main.dir/main.c.obj)
+In file included from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/bsp/w25q/w25q.c:57:
+/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/target/sim/x-heep.h:8:9: note: '#pragma message: the x-heep.h for SIMULATION is used'
+    8 | #pragma message ( "the x-heep.h for SIMULATION is used" )
+      |         ^~~~~~~
+In file included from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/gpio/gpio.c:40:
+/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/target/sim/x-heep.h:8:9: note: '#pragma message: the x-heep.h for SIMULATION is used'
+    8 | #pragma message ( "the x-heep.h for SIMULATION is used" )
+      |         ^~~~~~~
+In file included from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/im2col_spc/im2col.h:22,
+                 from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/im2col_spc/im2col.c:12:
+/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/target/sim/x-heep.h:8:9: note: '#pragma message: the x-heep.h for SIMULATION is used'
+    8 | #pragma message ( "the x-heep.h for SIMULATION is used" )
+      |         ^~~~~~~
+In file included from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/drivers/power_manager/power_manager.c:16:
+/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/target/sim/x-heep.h:8:9: note: '#pragma message: the x-heep.h for SIMULATION is used'
+    8 | #pragma message ( "the x-heep.h for SIMULATION is used" )
+      |         ^~~~~~~
+In file included from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/runtime/syscalls.c:37:
+/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/target/sim/x-heep.h:8:9: note: '#pragma message: the x-heep.h for SIMULATION is used'
+    8 | #pragma message ( "the x-heep.h for SIMULATION is used" )
+      |         ^~~~~~~
+In file included from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/sdk/timer/timer_sdk.h:21,
+                 from /home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/lib/sdk/timer/timer_sdk.c:12:
+/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/device/target/sim/x-heep.h:8:9: note: '#pragma message: the x-heep.h for SIMULATION is used'
+    8 | #pragma message ( "the x-heep.h for SIMULATION is used" )
+      |         ^~~~~~~
+Invoking: Disassemble
+Invoking: Hexdump
+Invoking: SREC Hexdump
+Invoking: Binary dump
+make[4]: Leaving directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+[  9%] Built target main.elf
+make[4]: Entering directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[4]: Leaving directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[4]: Entering directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+[ 14%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/ckks_common.c.obj
+[ 19%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/ckks_sym.c.obj
+[ 23%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/ckks_asym.c.obj
+[ 28%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/fft.c.obj
+[ 33%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/fileops.c.obj
+[ 38%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/modulus.c.obj
+[ 42%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/network.c.obj
+[ 47%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/parameters.c.obj
+[ 52%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/polymodmult.c.obj
+[ 57%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/rng.c.obj
+[ 61%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/sample.c.obj
+[ 66%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/timer.c.obj
+[ 71%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/uint_arith.c.obj
+[ 76%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/ntt.c.obj
+[ 80%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/intt.c.obj
+[ 85%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/seal_embedded.c.obj
+[ 90%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/shake256/fips202.c.obj
+[ 95%] Building C object SEAL_embedded/CMakeFiles/seal_embedded.dir/lib/shake256/keccakf1600.c.obj
+[100%] Linking C static library libseal_embedded.a
+make[4]: Leaving directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+[100%] Built target seal_embedded
+make[3]: Leaving directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[2]: Leaving directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw/build'
+make[1]: Leaving directory '/home/thesis/riccardo.galliano/rickthesis/x-heep-seal-embedded/sw'
+Total space: 256.0 kB = Continuous: [64, 64, 64, 64] kB + Interleaved: [0] kB
+Region 	 Start 	End	Sz(kB)	Usd(kB)	Req(kB)	Utilz(%) 
+Code:  	  0.0	 64.0	 64.0	0.2	  0.2	0.4
+Data:  	 64.0	128.0	 64.0	53.0	 99.0	154.7
+
+Cont 0 ddddddddddddddddd----------------------------------------------- 	26.6%
+Cont 1 dddddddddddddddddddddddddddddddddd------------------------------ 	53.1%
+Cont 2 ---------------------------------------------------------------- 	0.0%
+Cont 3 ---------------------------------------------------------------- 	0.0%
+cd ./build/openhwgroup.org_systems_core-v-mini-mcu_0/sim-verilator; \
+./Vtestharness +firmware=../../../sw/build/main.hex ; \
+cat uart0.log; \
+echo '<end of uart0.log>'; \
+cd ../../..;
+[TESTBENCH]: No OpenOCD is used
+[TESTBENCH]: loading firmware  ../../../sw/build/main.hex
+[TESTBENCH]: No Max time specified
+[TESTBENCH]: No Boot Option specified, using jtag (boot_sel=0)
+                   0: the parameter COREV_PULP is 00000000
+                   0: the parameter FPU is 00000000
+                   0: the parameter ZFINX is 00000000
+                   0: the parameter X_EXT is 00000000
+                   0: the parameter ZFINX is 00000000
+                   0: the parameter JTAG_DPI is 00000000
+                   0: the parameter EXT_DOMAINS is 00000000
+                   0: the parameter USE_EXTERNAL_DEVICE_EXAMPLE is 00000001
+                   0: the parameter CLK_FREQUENCY is     100000 KHz
+[X-HEEP]: NUM_BYTES =        256KB
+
+UART: Created /dev/pts/5 for uart0. Connect to it with any terminal program, e.g.
+$ screen /dev/pts/5
+UART: Additionally writing all UART output to 'uart0.log'.
+Reset Released
+Set Exit Loop
+Memory Loaded
+Simulation finished after 4302 clock cycles
+Program Finished with value 0
+<end of uart0.log>

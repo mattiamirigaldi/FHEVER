@@ -109,7 +109,7 @@ int main(void)
     //test_barrett_reduce();        FUNZIONA
     //test_barrett_reduce_wide();   FUNZIONA   
 
-    //test_add_mod();               FUNZIONA
+    test_add_mod();               //FUNZIONA
     //test_neg_mod();               FUNZIONA
     //test_mul_mod();               FUNZIONA
 
@@ -126,8 +126,8 @@ int main(void)
     //test_ckks_encode(n);                          FUNZIONA     
 
     //// -- Main tests
-    //test_ckks_encode_encrypt_sym(n, nprimes);     FUNZIONA    // PRIORITA': quando arrivo qui far vedere encryption a MATTIA
-    test_ckks_encode_encrypt_asym(n, nprimes);    
+    //test_ckks_encode_encrypt_sym(n, nprimes);     //FUNZIONA    // PRIORITA': quando arrivo qui far vedere encryption a MATTIA
+    //test_ckks_encode_encrypt_asym(n, nprimes);    
 
     //// -- Run these tests to verify api
     //// -- Check the result with the adapter by writing output to a text file

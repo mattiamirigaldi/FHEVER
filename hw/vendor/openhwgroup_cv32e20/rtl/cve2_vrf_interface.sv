@@ -41,7 +41,7 @@ module cve2_vrf_interface #(
     // LSU control signals
     output logic         data_load_addr_o,  // loads the address for the memory operation in a counter
     input  logic         lsu_gnt_i,         // grant of LSU, if not immediately given for a write we sample the result/operand
-
+    input  logic [1:0]   lsu_offset_i,      // offset provided by the LSU in case of misaligned access
     // AGU
     output logic         agu_load_o,
     output logic         agu_get_rs1_o,
@@ -52,9 +52,13 @@ module cve2_vrf_interface #(
     // ID signals
     input  logic [3:0]            sel_operation_i,    // each bit enables a different operation, 0 - R RS1, 1 - R RS2, 2 - R RS3, 3 - W RD
     input  logic                  memory_op_i,        // 0 - arithmetic operation, 1 - load/store operation
+    input  logic                  multicycle_op_i,    // 0 - single cycle operation, 1 - multi-cycle operation (e.g. mulh)
     input  logic                  unit_stride_i,      // 0 - non-unit stride, 1 - unit stride
     input  logic                  mult_ops_i,      // 0 - non-interleaved, 1 - interleaved
     output logic                  vector_done_o,      // signals the pipeline that the vector operation is finished (most likely with a write to the VRF)
+    
+    // Multicycle ops stall unit
+    output logic                  ex_stall_o,            // signal to stall the EX block for multi-cycle operations
     
     // Slide signals
     input  logic                  slide_op_i,         // 0 - no slide, 1 - slide
@@ -89,6 +93,7 @@ module cve2_vrf_interface #(
   logic rs1_en, rs2_en, rs3_en, rd_en;    // rd is used only for load operations
   logic [PIPE_WIDTH-1:0] rs1_q, rs2_q, rs3_q, rd_q;
   logic [PIPE_WIDTH-1:0] rs1_d, rs2_d, rs3_d, rd_d;
+  logic [PIPE_WIDTH-1:0] rs3_d_1, rs3_q_1;
 
   // Delayed grant for read operations in store
   logic read_delayed;
@@ -109,6 +114,18 @@ module cve2_vrf_interface #(
   logic sel_slide_be;                             // signal used to select the correct byte-enable for the first write operation
   logic [3:0] slide_offset_be;
   logic no_offset_first;
+
+  // Handle misaligned sub-word mem accesses
+  // TODO: only store are supported and tested for now (to improve with load)
+  logic curr_demux_sel, next_demux_sel;
+  logic mux_sel;
+  // Handle multi-cycle operations
+  logic first_mc_write_d, first_mc_write_q;
+  logic curr_mc_demux_sel, next_mc_demux_sel;
+  logic curr_mc_rd_demux_sel, next_mc_rd_demux_sel;
+  logic curr_mc_mux_sel, next_mc_mux_sel;
+  logic curr_mc_rd_mux_sel, next_mc_rd_mux_sel;
+  logic [PIPE_WIDTH-1:0] rs1_q_1, rs2_q_1, rd_q_1;
 
   //////////////////
   // BE selector  //
@@ -205,12 +222,14 @@ module cve2_vrf_interface #(
       last_iteration_q <= 1'b0;
       slide_offset_q <= '0;
       slide_first_write_q <= 1'b0;
+      curr_demux_sel <= 1'b0;
     end else begin
       vrf_state <= vrf_next_state;
       num_iterations_q <= num_iterations_d;
       offset_q <= offset_d;
       first_iteration_q <= first_iteration_d;
       last_iteration_q <= last_iteration_d;
+      curr_demux_sel <= next_demux_sel;
       if (slide_offset_en) slide_offset_q <= slide_offset_i[1:0];
       slide_first_write_q <= slide_first_write_d;
     end
@@ -248,11 +267,22 @@ module cve2_vrf_interface #(
     // LSU signals
     lsu_req_o = 1'b0;
     data_load_addr_o = 1'b0;
+    // Demux to handle sub-word mem accesses
+    next_demux_sel = curr_demux_sel;
+    mux_sel = '0;
+    //next_rs1_demux_sel = '0;
+    ex_stall_o = 1'b0;
+    first_mc_write_d = first_mc_write_q;
+    next_mc_demux_sel = curr_mc_demux_sel;
+    next_mc_rd_demux_sel = curr_mc_rd_demux_sel;
+    next_mc_mux_sel = curr_mc_mux_sel;
+    next_mc_rd_mux_sel = curr_mc_rd_mux_sel;
 
     case (vrf_state)
 
       VRF_IDLE: begin
         last_iteration_d = 1'b0;
+        next_demux_sel = 1'b0;
         // VRF stays idle until a request is made
         if (!req_i) begin
           vrf_next_state = VRF_IDLE;
@@ -281,7 +311,11 @@ module cve2_vrf_interface #(
         // NEXT STATE SELECTION
         first_iteration_d = 1'b1;
         slide_first_write_d = 1'b1;
-        
+        next_mc_demux_sel = 1'b0;
+        next_mc_mux_sel = 1'b0;
+        next_mc_rd_mux_sel = 1'b0;
+        next_mc_rd_demux_sel = 1'b0;
+        first_mc_write_d = 1'b0;
         if (memory_op_i == 0) begin                   // ARITHMETIC OPERATION
           if (mult_ops_i) begin
             data_req_o = 1'b1;
@@ -289,9 +323,17 @@ module cve2_vrf_interface #(
             else agu_get_rs2_o = 1'b1;
             if (data_gnt_i) begin
               agu_incr_o = 1'b1;
-              vrf_next_state = VRF_INT_READ1;
-            end else vrf_next_state = VRF_START;
-            
+              if (multicycle_op_i) begin
+                vrf_next_state = VRF_MC_READ1;
+                first_mc_write_d = 1'b1;
+                next_mc_demux_sel = 1'b0;
+                //next_mc_mux_sel = 1'b0;
+                //next_mc_rd_mux_sel = 1'b0;
+                //next_mc_rd_demux_sel = 1'b0;
+              end else 
+                vrf_next_state = VRF_INT_READ1;
+            end else
+              vrf_next_state = VRF_START;
           end else begin
             if (sel_operation_i[0] || sel_operation_i[1]) begin
               data_req_o = 1'b1;
@@ -300,6 +342,14 @@ module cve2_vrf_interface #(
               if (data_gnt_i) begin
                 agu_incr_o = 1'b1;
                 if (slide_op_i && !is_slide_up_i && !no_offset_first) vrf_next_state = VRF_LOAD_SLIDE;
+                else if (multicycle_op_i) begin
+                  vrf_next_state = VRF_MC_READ;
+                  first_mc_write_d = 1'b1;
+                  //next_mc_demux_sel = 1'b0;
+                  //next_mc_mux_sel = 1'b0;
+                  //next_mc_rd_mux_sel = 1'b0;
+                  //next_mc_rd_demux_sel = 1'b0;
+                end
                 else vrf_next_state = VRF_READ;
               end else vrf_next_state = VRF_START;
             end else if (sel_operation_i[3]) begin
@@ -606,15 +656,29 @@ module cve2_vrf_interface #(
           if (data_rvalid_i) rs3_en = 1;
           if (!first_iteration_q) begin
             lsu_req_o = 1;
+            // TODO: last iteration may break if we do not handle mux and demux carefully
+            if (lsu_offset_i != 2'b00) begin
+              mux_sel = ~curr_demux_sel; // TODO: check
+            end
             if (!lsu_gnt_i) read_delayed = 1'b1;
           end
           vrf_next_state = VRF_STORE_WAITLSU;
+        //end else if (!first_iteration_q && lsu_offset_i!= 2'b00) begin
+        //  // in case of misaligned access we need to wait for the LSU to finish
+        //    lsu_req_o = 1;
+        //    if (!lsu_gnt_i) read_delayed = 1'b1;
+        //    vrf_next_state = VRF_STORE_WAITLSU;
         end else begin
           vrf_next_state = VRF_STORE_READ;
         end
       end
 
       VRF_STORE_WAITLSU: begin
+        // If the access is misaligned we need to wait for the LSU to finish
+        // before reading the next data
+        if (lsu_offset_i != 2'b00) begin
+            mux_sel = ~curr_demux_sel; // keep constant out mux selection
+        end
         if (lsu_done_i || first_iteration_q) begin
           first_iteration_d = 1'b0;
           read_delayed = 1'b0;
@@ -627,12 +691,22 @@ module cve2_vrf_interface #(
           end else if (num_iterations_q == (no_offset ? 1 : 0)) begin
             last_iteration_d = 1'b1;
             vrf_next_state = VRF_STORE_READ;
+            if (lsu_offset_i != 2'b00 && lsu_done_i) begin
+              next_demux_sel = ~curr_demux_sel; // TODO: check
+            end
           // Send read request to memory
+          //end else if (lsu_offset_i != 2'b00 && first_iteration_q) begin //!lsu_done_i
+          //  // do the request to the LSU and wait until done
+          //  vrf_next_state = VRF_STORE_READ;
           end else begin
             num_iterations_d = num_iterations_q - 1;
             data_req_o = 1'b1;
             agu_get_rd_o = 1'b1;
             if (data_gnt_i) begin
+              if (lsu_offset_i != 2'b00) begin
+                // Request is for the same data (previous read data already consumed)
+                next_demux_sel = ~curr_demux_sel;
+              end 
               agu_incr_o = 1'b1;
               vrf_next_state = VRF_STORE_READ;
             end else begin
@@ -655,7 +729,214 @@ module cve2_vrf_interface #(
           vrf_next_state = VRF_STORE_WAITGNT;
         end
       end
+    
+    
+    ////////////////////////////////////
+    // Multicycle ops (mulh variants) //
+    ////////////////////////////////////
+    // Support is limited to two cycles ops only for now, otherwise the mechanism would be more complex
 
+    VRF_MC_READ1: begin
+      // SAMPLE
+      // TODO: adapt to multiple regs
+      if (data_rvalid_i) begin //&& !last_iteration_q) begin
+        if (sel_operation_i[0]) begin
+          rs1_en = 1;
+          //next_rs1_demux_sel = ~curr_rs1_demux_sel;
+        end
+        else vrf_next_state = ERR_STATE; // illegal operation, we need to read rs1 for multicycle ops
+      end
+      // Request RS2
+      if (sel_operation_i[1]) begin
+        if (!last_iteration_q) begin
+          data_req_o = 1'b1;
+          if (sel_operation_i[0]) agu_get_rs2_o = 1'b1;
+          else vrf_next_state = ERR_STATE; // illegal operation, we need to read rs2 for multicycle ops
+          if (data_gnt_i) begin
+            agu_incr_o = 1'b1;
+            vrf_next_state = VRF_MC_READ2;
+          end else begin
+            vrf_next_state = VRF_MC_READ1;
+          end
+        end else begin
+          vrf_next_state = VRF_MC_READ2;
+        end
+      // illegal operation, we need to read rs2 for multicycle ops
+      end else begin
+        vrf_next_state = ERR_STATE;
+      end
+      if (!first_iteration_q) begin
+        // TODO: sample result produced in the buffer selected for this iteration
+        // TODO: check, there is a second it in which I should not do that?
+        rd_en = 1'b1; // enable sampling of result
+      end
+    end
+      
+    VRF_MC_READ2: begin
+      // Sample
+      //vrf_next_state = VRF_MC_READ2;
+      if (data_rvalid_i) begin
+        if (sel_operation_i[0]) begin
+          rs2_en = 1;
+          next_mc_demux_sel = ~curr_mc_demux_sel;
+        end else vrf_next_state = ERR_STATE; // illegal operation, we need to read rs2 for multicycle ops
+      end
+      // If last iteration do not read rs1 anymore
+      if (first_iteration_q && !last_iteration_q) begin
+        if (num_iterations_q != 1) begin // at least another iteration to perform
+          data_req_o = 1'b1;
+          // Read rs1 for next iteration if needed
+          if (sel_operation_i[0])
+            agu_get_rs1_o = 1'b1;
+          if (data_gnt_i) begin
+            // TODO: check this does not break the address of the writeback!
+            agu_incr_o = 1'b1;
+            if (num_iterations_q == (no_offset ? 1 : 0))
+              last_iteration_d = 1'b1;
+            else if (!first_iteration_q) begin
+              num_iterations_d = num_iterations_q - 1;
+            end
+            vrf_next_state = VRF_MC_READ1;
+          end else begin
+            num_iterations_d = num_iterations_q;   // if the operation wasn't accepted we need to repeat it
+            vrf_next_state = VRF_MC_READ2;
+          end
+        end else begin
+          vrf_next_state = VRF_MC_READ1;
+          num_iterations_d = num_iterations_q-1;
+          last_iteration_d = 1'b1;
+        end
+        if (first_iteration_q) begin
+          first_iteration_d = 1'b0;
+        end
+      end else begin
+        // if next operation is WRITE RD
+        if (sel_operation_i[3]) begin
+          data_we_o = 1'b1;
+          data_req_o = 1'b1;
+          agu_get_rd_o = 1'b1;
+          if (data_gnt_i) begin
+            agu_incr_o = 1'b1;
+            if (!first_iteration_q && !last_iteration_q) begin // TODO: farlo diventare piu carino, togliere latch dove sta?
+              num_iterations_d = num_iterations_q - 1;
+              if (num_iterations_q == (no_offset ? 1 : 0)) begin
+                last_iteration_d = 1'b1;
+                ex_stall_o = 1'b0;
+              end else begin
+                ex_stall_o = 1'b1;
+              end
+              next_mc_mux_sel = ~curr_mc_mux_sel;
+              next_mc_rd_mux_sel = ~curr_mc_rd_mux_sel;
+              next_mc_rd_demux_sel = ~curr_mc_rd_demux_sel;
+              vrf_next_state = VRF_MC_WRITE;
+            end else begin
+              vector_done_o = 1'b1;
+              num_iterations_d = '0;
+              vrf_next_state = VRF_IDLE;
+            end
+          end else begin
+            vrf_next_state = VRF_MC_READ2;
+            num_iterations_d = num_iterations_q;   // if the operation wasn't accepted we need to repeat it
+          end
+        // illegal operation
+        end else begin
+          vrf_next_state = ERR_STATE;
+        end
+        if (first_mc_write_q) begin
+          first_mc_write_d = 1'b0;
+          // TODO: select current value for writing
+        end
+      end
+    end
+
+    VRF_MC_WRITE: begin
+      if (last_iteration_q) begin            // it's equal zero to take into account the first iteration
+        vector_done_o = 1'b1;
+        num_iterations_d = '0;
+        vrf_next_state = VRF_IDLE;
+      end else begin
+        // if next operation is READ RS2
+        if (sel_operation_i[1]) begin
+          data_req_o = 1'b1;
+          if (sel_operation_i[0]) agu_get_rs1_o = 1'b1;
+          if (data_gnt_i) begin
+            if (sel_operation_i[0]) begin
+              agu_incr_o = 1'b1;
+            end
+            //if (num_iterations_q == (no_offset ? 1 : 0)) last_iteration_d = 1'b1;
+            //else num_iterations_d = num_iterations_q - 1;
+            vrf_next_state = VRF_MC_READ1;
+          end else begin
+            //num_iterations_d = num_iterations_q;   // if the operation wasn't accepted we need to repeat it
+            vrf_next_state = VRF_MC_WRITE;
+          end
+        // illegal operation, go back to idle
+        end else begin
+          vrf_next_state = ERR_STATE;
+        end
+      end
+    end
+    // vx and vi instructions
+    VRF_MC_READ: begin
+      if (data_rvalid_i) begin
+        rs2_en = 1'b1;
+        next_mc_demux_sel = ~curr_mc_demux_sel;
+      end
+      data_req_o = 1'b1;
+      agu_get_rs2_o = 1'b1;
+      if (data_gnt_i) begin
+        agu_incr_o = 1'b1;
+        if (num_iterations_q == (no_offset ? 1 : 0))
+          last_iteration_d = 1'b1;
+        else 
+          num_iterations_d = num_iterations_q - 1;
+        //next_mc_rd_demux_sel = ~curr_mc_rd_demux_sel;
+        if (!first_iteration_q) begin
+          vrf_next_state = VRF_MC_WRITE_SINGLE;
+        end else begin
+          first_iteration_d = 1'b0;
+          ex_stall_o = 1'b1;
+          vrf_next_state = VRF_MC_READ_FIRST;
+        end
+      end else begin
+        vrf_next_state = VRF_MC_READ;
+        num_iterations_d = num_iterations_q;   // if the operation wasn't accepted we need to repeat it
+      end
+    end
+
+    VRF_MC_READ_FIRST: begin
+      if (data_rvalid_i) begin
+        rs2_en = 1'b1;
+        vrf_next_state = VRF_MC_WRITE_SINGLE;
+      end else begin
+        vrf_next_state = VRF_MC_READ_FIRST;
+      end
+    end
+    // write result for vx and vi multicycle
+    VRF_MC_WRITE_SINGLE: begin
+      data_req_o = 1'b1;
+      data_we_o = 1'b1;
+      agu_get_rd_o = 1'b1;
+      if (data_gnt_i) begin
+        agu_incr_o = 1'b1;
+        vrf_next_state = VRF_MC_READ;
+        next_mc_mux_sel = ~curr_mc_mux_sel;
+        // no need for output mux
+        // use first_mc_write_q set to 1 always, to select the comb output
+      end else begin
+        vrf_next_state = VRF_MC_WRITE_SINGLE;
+      end
+      if (last_iteration_q) begin            // it's equal zero to take into account the first iteration
+        vector_done_o = 1'b1;
+        num_iterations_d = '0;
+        vrf_next_state = VRF_IDLE;
+      end
+    end
+
+    ERR_STATE: begin
+      // Remain here forever, test state
+      vrf_next_state = ERR_STATE;
+    end
       // illegal state go back to idle
       default: begin
         vrf_next_state = VRF_IDLE;
@@ -699,7 +980,7 @@ module cve2_vrf_interface #(
   ///////////////////////////
 
   // Delayed write buffer
-  assign buffer_d = read_delayed ? rs3_q : rd_q;
+  assign buffer_d = read_delayed ? ((mux_sel) ? rs3_q_1 : rs3_q) : rd_q;
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       curr_state_delay <= 2'b00;
@@ -759,32 +1040,70 @@ module cve2_vrf_interface #(
       rs1_q <= '0;
       rs2_q <= '0;
       rs3_q <= '0;
+      rs3_q_1 <= '0;
       rd_q  <= '0;
     end else begin
-      if (rs1_en) rs1_q <= rs1_d;
-      if (rs2_en) rs2_q <= rs2_d;
-      if (rs3_en) rs3_q <= rs3_d;
-      if (rd_en || rd_buf_en) rd_q <= rd_d;
+      if (rs1_en && curr_mc_demux_sel == 0) begin
+        rs1_q <= rs1_d;
+      end else if (rs1_en && curr_mc_demux_sel == 1) begin
+        rs1_q_1 <= rs1_d;
+      end
+      if (rs2_en && curr_mc_demux_sel == 0) begin
+        rs2_q <= rs2_d;
+      end else if (rs2_en && curr_mc_demux_sel == 1) begin
+        rs2_q_1 <= rs2_d;
+      end
+      if (rs3_en && curr_demux_sel == 0) begin
+          rs3_q <= rs3_d;
+      end
+      if (rs3_en && curr_demux_sel == 1) begin
+        rs3_q_1 <= rs3_d_1;
+      end
+      if (rd_en || rd_buf_en) 
+        if (curr_mc_rd_demux_sel == 0) begin
+          rd_q <= rd_d;
+        end else begin
+          rd_q_1 <= rd_d;
+        end
     end
   end
   always_comb begin
-    rs1_d = data_rdata_i;
-    rs2_d = slide_op_i ? slide_rdata : data_rdata_i;
-    rs3_d = data_rdata_i;
-    rd_d = wdata_i;
+    rs1_d   = data_rdata_i;
+    rs2_d   = slide_op_i ? slide_rdata : data_rdata_i;
+    rs3_d   = data_rdata_i;
+    rs3_d_1 = data_rdata_i;
+    rd_d    = wdata_i;
+  end
+
+  // FFs for multicycle
+  // ------------------
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      curr_mc_demux_sel <= 1'b0;
+      curr_mc_rd_demux_sel <= 1'b0;
+      curr_mc_mux_sel <= 1'b0;
+      curr_mc_rd_mux_sel <= 1'b0;
+      first_mc_write_q <= 1'b0;
+    end else begin
+      curr_mc_demux_sel <= next_mc_demux_sel;
+      curr_mc_rd_mux_sel <= next_mc_rd_mux_sel;
+      curr_mc_rd_demux_sel <= next_mc_rd_demux_sel;
+      curr_mc_mux_sel <= next_mc_mux_sel;
+      first_mc_write_q <= first_mc_write_d;
+    end
   end
 
   /////////////
   // Outputs //
   /////////////
 
-  assign rdata_a_o = rs1_q;
-  assign rdata_b_o = rs2_q;
-  assign rdata_c_o = rdata_mux ? buffer_q : rs3_q;
+  assign rdata_a_o = (curr_mc_mux_sel == 0) ? rs1_q : rs1_q_1;
+  assign rdata_b_o = (curr_mc_mux_sel == 0) ? rs2_q : rs2_q_1;
+  assign rdata_c_o = rdata_mux ? buffer_q : ((mux_sel) ? rs3_q_1 : rs3_q);
   // mux for the write data
   always_comb begin
     case (wdata_mux)
-      2'b00: data_wdata_o = wdata_i;
+      2'b00: data_wdata_o = (!multicycle_op_i) ? wdata_i : ((first_mc_write_q) ? wdata_i : (curr_mc_rd_mux_sel == 0 ? rd_q : rd_q_1));
       2'b01: data_wdata_o = rd_q;
       2'b10: data_wdata_o = buffer_q;
       default: data_wdata_o = '0;
