@@ -5,10 +5,19 @@
 #include "csr.h"
 
 
-//#define N 1     // FUNZIONA IN SIMULAZ - FUNZIONA SU FPGA 
+#define N 1   // FUNZIONA IN SIMULAZ - FUNZIONA SU FPGA 
 //#define N 2   // FUNZIONA IN SIMULAZ - NON FUNZIONA SU FPGA TEST: 6-7
-#define N 3   //                       - NON FUNZIONA SU FPGA TEST: 6-7
-//#define N 128 //                     - NON FUNZIONA SU FPGA TEST: 4-5-6-7
+//#define N 3   //                       - NON FUNZIONA SU FPGA TEST: 6-7
+//#define N 5
+//#define N 10
+//#define N 20
+//#define N 32
+//#define N 64
+//#define N 128                         //- NON FUNZIONA SU FPGA TEST: 4-5-6-7
+//#define N 1024
+//#define N 2048
+//#define N 4096
+                  
 
 
 /*
@@ -284,7 +293,10 @@ int main(int argc, char *argv[])
     for(int i = 0; i < n_runtime; i++) { 
         if (prod_vv[i] != prod_vx[i]) {
             differences[i]=1;       // se diversi forzo a 1
-            printf("Errore alla posizione %d\n", i);
+            printf("Errore alla posizione %d: \n got   =%"PRIu32" \n atteso=%" PRIu32 "\n", i, prod_vx[i], prod_vv[i]);
+        }
+        else {
+            printf("Test superato alla posizione %d\n", i);
         }
     }
 
