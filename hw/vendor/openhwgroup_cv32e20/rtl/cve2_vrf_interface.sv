@@ -88,8 +88,6 @@ module cve2_vrf_interface #(
   logic last_iteration_d, last_iteration_q;
   logic [3:0] offset_be;
   logic no_offset;
-  logic [1:0] lsu_offset_q;
-  logic lsu_done_q;
 
   // Internal registers signals
   logic rs1_en, rs2_en, rs3_en, rd_en;    // rd is used only for load operations
@@ -121,6 +119,7 @@ module cve2_vrf_interface #(
   // TODO: only store are supported and tested for now (to improve with load)
   logic curr_demux_sel, next_demux_sel;
   logic mux_sel;
+  logic [1:0] lsu_offset_q;
   // Handle multi-cycle operations
   logic first_mc_write_d, first_mc_write_q;
   logic curr_mc_demux_sel, next_mc_demux_sel;
@@ -225,7 +224,6 @@ module cve2_vrf_interface #(
       slide_offset_q <= '0;
       slide_first_write_q <= 1'b0;
       curr_demux_sel <= 1'b0;
-      lsu_offset_q <= 2'b00;
     end else begin
       vrf_state <= vrf_next_state;
       num_iterations_q <= num_iterations_d;
@@ -235,10 +233,6 @@ module cve2_vrf_interface #(
       curr_demux_sel <= next_demux_sel;
       if (slide_offset_en) slide_offset_q <= slide_offset_i[1:0];
       slide_first_write_q <= slide_first_write_d;
-
-      if (lsu_req_o && lsu_gnt_i) begin
-        lsu_offset_q <= lsu_offset_i;
-      end
     end
   end
 
@@ -686,7 +680,7 @@ module cve2_vrf_interface #(
         if (lsu_offset_q != 2'b00) begin
             mux_sel = ~curr_demux_sel; // keep constant out mux selection
         end
-         if (lsu_done_q || first_iteration_q) begin
+        if (lsu_done_i || first_iteration_q) begin
           first_iteration_d = 1'b0;
           read_delayed = 1'b0;
           // Exit condition
@@ -698,7 +692,7 @@ module cve2_vrf_interface #(
           end else if (num_iterations_q == (no_offset ? 1 : 0)) begin
             last_iteration_d = 1'b1;
             vrf_next_state = VRF_STORE_READ;
-            if (lsu_offset_q != 2'b00 && lsu_done_q) begin
+            if (lsu_offset_q != 2'b00 && lsu_done_i) begin
               next_demux_sel = ~curr_demux_sel; // TODO: check
             end
           // Send read request to memory
@@ -885,10 +879,6 @@ module cve2_vrf_interface #(
     end
     // vx and vi instructions
     VRF_MC_READ: begin
-      if (data_rvalid_i) begin
-        rs2_en = 1'b1;
-        next_mc_demux_sel = ~curr_mc_demux_sel;
-      end
       data_req_o = 1'b1;
       agu_get_rs2_o = 1'b1;
       if (data_gnt_i) begin
@@ -901,6 +891,10 @@ module cve2_vrf_interface #(
         if (!first_iteration_q) begin
           vrf_next_state = VRF_MC_WRITE_SINGLE;
         end else begin
+          if (data_rvalid_i) begin
+            rs2_en = 1'b1;
+            next_mc_demux_sel = ~curr_mc_demux_sel;
+          end
           first_iteration_d = 1'b0;
           ex_stall_o = 1'b1;
           vrf_next_state = VRF_MC_READ_FIRST;
@@ -914,6 +908,7 @@ module cve2_vrf_interface #(
     VRF_MC_READ_FIRST: begin
       if (data_rvalid_i) begin
         rs2_en = 1'b1;
+        next_mc_demux_sel = ~curr_mc_demux_sel;
         vrf_next_state = VRF_MC_WRITE_SINGLE;
       end else begin
         vrf_next_state = VRF_MC_READ_FIRST;
@@ -924,6 +919,12 @@ module cve2_vrf_interface #(
       data_req_o = 1'b1;
       data_we_o = 1'b1;
       agu_get_rd_o = 1'b1;
+      // Read request was granted for sure in previous state, so the rvalid will arrive here (OBI)
+      if (data_rvalid_i) begin
+        // Sample data from previous read request
+        rs2_en = 1'b1;
+        next_mc_demux_sel = ~curr_mc_demux_sel;
+      end
       if (data_gnt_i) begin
         agu_incr_o = 1'b1;
         vrf_next_state = VRF_MC_READ;
@@ -949,23 +950,6 @@ module cve2_vrf_interface #(
         vrf_next_state = VRF_IDLE;
       end
     endcase
-  end
-
-  // Register LSU offset to break combinational loop
-  //always_ff @(posedge clk_i or negedge rst_ni) begin
-  //  if (!rst_ni) begin
-  //    lsu_offset_q <= 2'b00;
-  //  end else if (lsu_req_o && lsu_gnt_i) begin
-  //    lsu_offset_q <= lsu_offset_i;
-  //  end
-  //end
-
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      lsu_done_q <= 1'b0;
-    end else begin
-      lsu_done_q <= lsu_done_i;
-    end
   end
 
   ////////////////////////////////
@@ -1058,17 +1042,24 @@ module cve2_vrf_interface #(
   // Internal registers //
   ////////////////////////
 
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      lsu_offset_q <= '0;
+    end else begin
+      if (vrf_state == VRF_START) begin
+        lsu_offset_q <= lsu_offset_i;
+      end
+    end
+  end
+
   // Operands and result registers
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      rs1_q   <= '0;
-      rs1_q_1 <= '0;
-      rs2_q   <= '0;
-      rs2_q_1 <= '0;
-      rs3_q   <= '0;
+      rs1_q <= '0;
+      rs2_q <= '0;
+      rs3_q <= '0;
       rs3_q_1 <= '0;
-      rd_q    <= '0;
-      rd_q_1  <= '0;
+      rd_q  <= '0;
     end else begin
       if (rs1_en && curr_mc_demux_sel == 0) begin
         rs1_q <= rs1_d;

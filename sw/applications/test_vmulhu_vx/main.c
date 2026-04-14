@@ -5,9 +5,9 @@
 #include "csr.h"
 
 
-#define N 1   // FUNZIONA IN SIMULAZ - FUNZIONA SU FPGA 
+//#define N 1   // FUNZIONA IN SIMULAZ - FUNZIONA SU FPGA 
 //#define N 2   // FUNZIONA IN SIMULAZ - NON FUNZIONA SU FPGA TEST: 6-7
-//#define N 3   //                       - NON FUNZIONA SU FPGA TEST: 6-7
+#define N 3   //                       - NON FUNZIONA SU FPGA TEST: 6-7
 //#define N 5
 //#define N 10
 //#define N 20

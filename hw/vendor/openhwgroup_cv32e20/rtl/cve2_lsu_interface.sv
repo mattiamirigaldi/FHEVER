@@ -43,24 +43,18 @@ module cve2_lsu_interface (
 
   // Address counter with parallel load
   logic [31:0] addr_q, addr_d;
-  logic curr_state, next_state;
-  logic [31:0] scalar_addr_q; 
+  logic curr_state, next_state; 
 
   // Used by the VRF to store prevous operand in buffer so that it's not lost
   assign vrf_lsu_gnt_o = vec_op_i ? lsu_gnt_i : 1'b0;
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      addr_q <= 32'b0;
-      scalar_addr_q <= 32'b0;
-      curr_state <= 1'b0;
+      addr_q <= 0;
+      curr_state <= 0;
     end else begin
       addr_q <= addr_d;
       curr_state <= next_state;
-
-      if (vec_op_i && vrf_req_i && lsu_gnt_i) begin
-        scalar_addr_q <= scalar_addr_i;
-      end
     end
   end
 
@@ -99,7 +93,7 @@ module cve2_lsu_interface (
   ////////////
 
   // If there's a vector operation the LSU can only be used by the VRF
-  assign lsu_addr_o = vec_op_i ? (lsu_incr_req_i ? scalar_addr_q : addr_q) : scalar_addr_i;
+  assign lsu_addr_o = (vec_op_i && !lsu_incr_req_i) ? addr_q : scalar_addr_i;
   assign lsu_wdata_o = vec_op_i ? vrf_data_i : scalar_wdata_i;
   assign lsu_req_o = vec_op_i ? vrf_req_i : scalar_req_i;
   // The be of the LSU is driven only if vector operation

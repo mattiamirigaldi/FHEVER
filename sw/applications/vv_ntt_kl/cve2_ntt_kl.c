@@ -1,4 +1,5 @@
 #include "kernels.h"
+
 // CODICE COPIATO DA LINK GITHUB:
 // https://github.com/hpc-ulisboa/NTT-RVV-CHES2025/
 // link presente nel paper "NTT-RVV: A Vectorized NTT Implementation for RISC-V with Vector Extension" 
@@ -18,13 +19,14 @@
 
 
 
-
+/*
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
 
-#include "ntt-rvv.h"
+//#include "ntt-rvv.h"
+#include "kernels.h"
 
 uint8_t initialized_mem = 1;
 uint64_t *aux_increment = NULL;
@@ -223,3 +225,6 @@ void ntt_korn_lambiote_vector(
         }
     }
 }
+
+
+*/
