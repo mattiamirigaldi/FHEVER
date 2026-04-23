@@ -1,0 +1,32 @@
+{
+    ram_address: 0
+    bus_type: "onetoM"
+    ram_banks: {
+        code_and_data: {
+            num: 16
+            sizes: [32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32]
+        }
+    }
+
+    linker_sections:
+    [
+        {
+            name: code
+            start: 0x0
+            size: 0x00010000 
+            # 64 KB
+        }
+        {
+            name: data 
+            start: 0x00010000
+            size: 0x00060000  
+            # 384 KB
+        }
+        {
+            name: vrf
+            start: 0x00070000
+            size: 0x00010000  
+            # 64 KB (using remaining space)
+        }
+    ]
+}

@@ -60,6 +60,7 @@ module cpu_subsystem
   if (CPU_TYPE == cv32e20) begin : gen_cv32e20
 
     cve2_top #(
+        .RV32M(cve2_pkg::RV32MSingleCycle),
         .MHPMCounterNum('0)
     ) cv32e20_i (
         .clk_i (clk_i),
