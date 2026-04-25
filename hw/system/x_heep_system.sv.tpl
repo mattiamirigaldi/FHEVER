@@ -6,6 +6,7 @@ module x_heep_system
   import obi_pkg::*;
   import reg_pkg::*;
   import fifo_pkg::*;
+  import vproc_pkg::*;
 #(
     parameter COREV_PULP = 0,
     parameter FPU = 0,
@@ -110,6 +111,17 @@ ${pad.x_heep_system_interface}
 
   logic rst_ngen;
 
+  if_xif #() host_xif ();
+
+     vproc_xif #(
+        .X_NUM_RS    ( 2    ),
+        .X_ID_WIDTH  ( 4  ),
+        .X_MEM_WIDTH ( 32      ),
+        .X_RFR_WIDTH ( 32 ),
+        .X_RFW_WIDTH ( 32 ),
+        .X_MISA      ( 0      )
+    ) vcore_xif ();
+
   //input, output pins from core_v_mini_mcu
 % for pad in total_pad_list:
 ${pad.internal_signals}
@@ -184,6 +196,89 @@ ${pad.core_v_mini_mcu_bonding}
     .ext_dma_slot_rx_i,
     .dma_done_o
   );
+
+  vproc_core #(
+    .XIF_ID_W           (4),
+    .XIF_MEM_W          (32),
+    .DONT_CARE_ZERO     (1'b1)
+) v_core (
+    .clk_i              (clk_in_x),
+    .rst_ni             (rst_ngen),
+
+    .xif_issue_if       (vcore_xif.coproc_issue),
+    .xif_commit_if      (vcore_xif.coproc_commit),
+    .xif_mem_if         (vcore_xif.coproc_mem),
+    .xif_memres_if      (vcore_xif.coproc_mem_result),
+    .xif_result_if      (vcore_xif.coproc_result),
+
+    .pending_load_o     (),
+    .pending_store_o    (),
+
+    .csr_vtype_o        (),
+    .csr_vl_o           (),
+    .csr_vlenb_o        (),
+    .csr_vstart_o       (),
+    .csr_vstart_i       (),
+    .csr_vstart_set_i   (),
+    .csr_vxrm_o         (),
+    .csr_vxrm_i         (),
+    .csr_vxrm_set_i     (),
+    .csr_vxsat_o        (),
+    .csr_vxsat_i        (),
+    .csr_vxsat_set_i    (),
+
+    .pend_vreg_wr_map_o ()
+);
+assign vcore_xif.issue_valid         = host_xif.issue_valid;
+assign host_xif.issue_ready          = vcore_xif.issue_ready;
+assign vcore_xif.issue_req.instr     = host_xif.issue_req.instr;
+assign vcore_xif.issue_req.mode      = host_xif.issue_req.mode;
+assign vcore_xif.issue_req.id        = host_xif.issue_req.id;
+assign vcore_xif.issue_req.rs        = host_xif.issue_req.rs;
+assign vcore_xif.issue_req.rs_valid  = host_xif.issue_req.rs_valid;
+assign host_xif.issue_resp.accept    = vcore_xif.issue_resp.accept;
+assign host_xif.issue_resp.writeback = vcore_xif.issue_resp.writeback;
+assign host_xif.issue_resp.dualwrite = vcore_xif.issue_resp.dualwrite;
+assign host_xif.issue_resp.dualread  = vcore_xif.issue_resp.dualread;
+assign host_xif.issue_resp.loadstore = vcore_xif.issue_resp.loadstore;
+assign host_xif.issue_resp.exc       = vcore_xif.issue_resp.exc;
+
+assign vcore_xif.commit_valid       = host_xif.commit_valid;
+assign vcore_xif.commit.id          = host_xif.commit.id;
+assign vcore_xif.commit.commit_kill = host_xif.commit.commit_kill;
+
+assign host_xif.result_valid   = vcore_xif.result_valid;
+assign vcore_xif.result_ready  = host_xif.result_ready;
+assign host_xif.result.id      = vcore_xif.result.id;
+assign host_xif.result.data    = vcore_xif.result.data;
+assign host_xif.result.rd      = vcore_xif.result.rd;
+assign host_xif.result.we      = vcore_xif.result.we;
+assign host_xif.result.exc     = vcore_xif.result.exc;
+assign host_xif.result.exccode = vcore_xif.result.exccode;
+assign host_xif.result.err     = vcore_xif.result.err;
+assign host_xif.result.dbg     = vcore_xif.result.dbg;
+
+assign host_xif.mem_valid         = vcore_xif.mem_valid;
+assign vcore_xif.mem_ready        = host_xif.mem_ready;
+assign host_xif.mem_req.id        = vcore_xif.mem_req.id;
+assign host_xif.mem_req.addr      = vcore_xif.mem_req.addr;
+assign host_xif.mem_req.mode      = vcore_xif.mem_req.mode;
+assign host_xif.mem_req.we        = vcore_xif.mem_req.we;
+assign host_xif.mem_req.size      = vcore_xif.mem_req.size;
+assign host_xif.mem_req.be        = vcore_xif.mem_req.be;
+assign host_xif.mem_req.attr      = vcore_xif.mem_req.attr;
+assign host_xif.mem_req.wdata     = vcore_xif.mem_req.wdata;
+assign host_xif.mem_req.last      = vcore_xif.mem_req.last;
+assign host_xif.mem_req.spec      = vcore_xif.mem_req.spec;
+assign vcore_xif.mem_resp.exc     = host_xif.mem_resp.exc;
+assign vcore_xif.mem_resp.exccode = host_xif.mem_resp.exccode;
+assign vcore_xif.mem_resp.dbg     = host_xif.mem_resp.dbg;
+assign vcore_xif.mem_result_valid = host_xif.mem_result_valid;
+assign vcore_xif.mem_result.id    = host_xif.mem_result.id;
+assign vcore_xif.mem_result.rdata = host_xif.mem_result.rdata;
+assign vcore_xif.mem_result.err   = host_xif.mem_result.err;
+assign vcore_xif.mem_result.dbg   = host_xif.mem_result.dbg;
+
 
   pad_ring pad_ring_i (
 % for pad in total_pad_list:

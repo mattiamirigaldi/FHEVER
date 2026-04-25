@@ -35,50 +35,11 @@ extern void test_ckks_encode_encrypt_asym(size_t n, size_t nprimes);
 extern void test_ckks_api_sym(void);
 extern void test_ckks_api_asym(void);
 
-#ifdef SE_ON_SPHERE_M4
-#include "mt3620.h"
-#include "os_hal_gpt.h"
-#include "os_hal_uart.h"
-
-static const uint8_t uart_port_num = OS_HAL_UART_PORT0;
-// static const uint8_t uart_port_num = OS_HAL_UART_ISU0;
-
-/**
-Hook for "printf"
-@param[in] character  Character to print
-*/
-// /*
-void _putchar(char character)
-{
-    mtk_os_hal_uart_put_char(uart_port_num, character);
-    if (character == '\n') mtk_os_hal_uart_put_char(uart_port_num, '\r');
-}
-// */
-
-void RTCoreMain(void)
-{
-    // -- Init Vector Table --
-    NVIC_SetupVectorTable();
-
-    // -- Init UART --
-    mtk_os_hal_uart_ctlr_init(uart_port_num);
-    printf("\nUART Inited (port_num=%d)\n", uart_port_num);
-
-    // -- Init GPT --
-    // gpt0_int.gpt_cb_hdl = Gpt0Callback;
-    // gpt0_int.gpt_cb_data = (void *)gpt_cb_data;
-    mtk_os_hal_gpt_init();
-#else
-
 extern int test_network_basic(void);
 extern void test_network(void);
 
 int main(void)
 {
-#ifdef SE_NRF5_UART_PRINTF_ENABLED
-    se_setup_uart();
-#endif
-#endif
     // while(1)
     // {
     //     printf("Beginning tests...\n");
@@ -99,34 +60,34 @@ int main(void)
     const size_t nprimes = SE_NPRIMES;
 #endif
 
-    //test_sample_poly_uniform(n);          //FUNZIONA
-    //test_sample_poly_ternary(n);          //FUNZIONA
-    //test_sample_poly_ternary_small(n);  // Only useful when SE_USE_MALLOC is defined // FUNZIONA    
+    //test_sample_poly_uniform(n);          
+    //test_sample_poly_ternary(n);          
+    //test_sample_poly_ternary_small(n);  // Only useful when SE_USE_MALLOC is defined     
 
-    //test_add_uint();              FUNZIONA
-    //test_mult_uint();             FUNZIONA
+    //test_add_uint();              
+    //test_mult_uint();             
 
-    //test_barrett_reduce();        FUNZIONA
-    //test_barrett_reduce_wide();   FUNZIONA   
+    //test_barrett_reduce();        
+    //test_barrett_reduce_wide();      
 
-    test_add_mod();               //FUNZIONA
-    //test_neg_mod();               FUNZIONA
-    //test_mul_mod();               FUNZIONA
+    test_add_mod();               
+    //test_neg_mod();              
+    //test_mul_mod();              
 
     //// -- Note: This test sometimes takes a while to run
     ////    because it uses schoolbook multiplication
     //// -- Comment it out unless you need to test it
     //// test_poly_mult_ntt(n, nprimes);
 
-    //test_fft(n);                  FUNZIONA
+    //test_fft(n);                  
 
-    //test_enc_zero_sym(n, nprimes);                FUNZIONA
-    //test_enc_zero_asym(n, nprimes);               FUNZIONA
+    //test_enc_zero_sym(n, nprimes);                
+    //test_enc_zero_asym(n, nprimes);               
 
-    //test_ckks_encode(n);                          FUNZIONA     
+    //test_ckks_encode(n);                               
 
     //// -- Main tests
-    //test_ckks_encode_encrypt_sym(n, nprimes);     //FUNZIONA    // PRIORITA': quando arrivo qui far vedere encryption a MATTIA
+    //test_ckks_encode_encrypt_sym(n, nprimes);    
     //test_ckks_encode_encrypt_asym(n, nprimes);    
 
     //// -- Run these tests to verify api

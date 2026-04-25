@@ -1,0 +1,22 @@
+// Copyright 2026 POLITO
+// Solderpad Hardware License, Version 2.1, see LICENSE.md for details.
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+{
+  name: "tuw:vicuna",
+  target_dir: "TU_Wien_vicuna",
+
+  upstream: {
+    url: "https://github.com/vproc/vicuna.git",
+    rev: "debfb03a74b13dc0b212084eb13027345cd5b5f3",
+  },
+
+  exclude_from_upstream: [
+    ".github",
+    "demo",
+    "test",
+    "ibex",
+    "sim",
+    "CITATION.cff",
+    "LICENSE.txt"
+  ]
+}

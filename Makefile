@@ -51,6 +51,12 @@ PYTHON_X_HEEP_CFG ?=
 # Cached xheep object location
 XHEEP_CACHE ?= build/xheep_cache.pickle
 
+# Vicuna configuration
+VICUNA_DIR		 := $(mkfile_path)/hw/vendor/TU_Wien_vicuna
+VPROC_CONFIG_PKG ?= $(VICUNA_DIR)/rtl/vproc_config.sv
+VREG_W			 ?= 512
+VLANE_W			 ?= 256
+
 # Compiler options are 'gcc' (default) and 'clang'
 COMPILER ?= gcc
 
@@ -58,10 +64,10 @@ COMPILER ?= gcc
 COMPILER_PREFIX ?= riscv32-unknown-
 
 # Compiler flags to be passed (for both linking and compiling)
-COMPILER_FLAGS ?=
+COMPILER_FLAGS ?= -fno-tree-vectorize #disable autovectorization because not fully supported and causes crashes
 
 # Arch options are any RISC-V ISA string supported by the CPU. Default 'rv32imc'
-ARCH     ?= rv32imczve32x_zicsr
+ARCH     ?= rv32imc
 
 # Path relative from the location of sw/Makefile from which to fetch source files. The directory of that file is the default value.
 SOURCE 	 ?= $(".")
@@ -114,6 +120,12 @@ environment.yml: python-requirements.txt
 
 ## @section Installation
 
+## Configures Vicuna core by running its internal makefile
+.PHONY: config-vicuna
+config-vicuna:
+	@echo "Running config-vicuna"
+	$(MAKE) $(VPROC_CONFIG_PKG) VPROC_CONFIG=$(VPROC_CONFIG) VREG_W=$(VREG_W) VLANE_W=$(VLANE_W) VPROC_CONFIG_PKG=$(VPROC_CONFIG_PKG)
+
 ## Generates mcu files core-v-mini-mcu files and build the design with fusesoc
 ## @param CPU=[cv32e20(default),cv32e40p,cv32e40x,cv32e40px]
 ## @param BUS=[onetoM(default),NtoM]
@@ -121,7 +133,7 @@ environment.yml: python-requirements.txt
 ## @param MEMORY_BANKS_IL=[0(default),2,4,8]
 ## @param X_HEEP_CFG=[configs/general.hjson(default),<path-to-config-file> ]
 ## @param MCU_CFG_PERIPHERALS=[mcu_cfg.hjson(default),<path-to-config-file>]
-mcu-gen:
+mcu-gen: config-vicuna
 	$(PYTHON) util/mcu_gen.py --cached_path $(XHEEP_CACHE) --config $(X_HEEP_CFG) --python_x_heep_cfg $(PYTHON_X_HEEP_CFG) --pads_cfg $(PADS_CFG) --cpu $(CPU) --VLEN $(VLEN)  --RV32VX $(RV32VX) --bus $(BUS) --memorybanks $(MEMORY_BANKS) --memorybanks_il $(MEMORY_BANKS_IL) --external_domains $(EXTERNAL_DOMAINS)
 	$(PYTHON) util/mcu_gen.py --cached_path $(XHEEP_CACHE) --cached --outtpl hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv.tpl
 	$(PYTHON) util/mcu_gen.py --cached_path $(XHEEP_CACHE) --cached --outtpl hw/core-v-mini-mcu/system_bus.sv.tpl
@@ -397,3 +409,6 @@ clean-app: app-restore
 
 ## Removes the CMake build folder and the HW build folder
 clean-all: app-restore clean-sim
+
+# Include
+include $(VICUNA_DIR)/config.mk

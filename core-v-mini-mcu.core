@@ -67,6 +67,7 @@ filesets:
     depend:
     - x-heep::packages
     - x-heep:ip:pad_control
+    - tuw:vicuna:core
     files:
     - hw/system/x_heep_system.sv
     - hw/system/pad_ring.sv
@@ -95,6 +96,7 @@ filesets:
     - hw/system/x_heep_system.vlt
     - hw/simulation/simulation.vlt
     - hw/ip/i2s/i2s.vlt
+    - hw/misc/vicuna-waivers.vlt
     file_type: vlt
 
   rtl-fpga:
