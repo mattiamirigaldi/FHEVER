@@ -1,66 +1,12 @@
-// Copyright (c) 2025 Eclipse Foundation
 // Copyright lowRISC contributors.
 // Copyright 2017 ETH Zurich and University of Bologna, see also CREDITS.md.
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Package with constants used by CVE2
+ * Package with constants used by Ibex
  */
 package cve2_pkg;
-
-  //////////////////////
-  // Vector Extension //
-  //////////////////////
-
-  localparam logic [31:0] VLENb               = 32'd2056; // Vector register file length in bits
-  localparam int unsigned VAddrWidth          = $clog2(VLENb / 8);
-  localparam logic [31:0] VRF_START_ADDR_FULL = 32'h00020000;
-  
-  // Vector register file states
-  typedef enum logic [4:0]{
-    VRF_IDLE,
-    VRF_START,
-    VRF_INT_READ1,
-    VRF_INT_READ2,
-    VRF_INT_READ3,
-    VRF_INT_WRITE,
-    VRF_MC_READ1,
-    VRF_MC_READ2,
-    VRF_MC_WRITE,
-    VRF_MC_READ,
-    VRF_MC_WRITE_SINGLE,
-    VRF_MC_READ_FIRST,
-    ERR_STATE,
-    VRF_LOAD_SLIDE,
-    VRF_READ,
-    VRF_WRITE,
-    VRF_LOAD,
-    VRF_LOAD_WAITGNT,
-    VRF_LOAD_WRITE,
-    VRF_STORE_READ,
-    VRF_STORE_WAITLSU,
-    VRF_STORE_WAITGNT
-  } vrf_state_t;
-
-  // Vector CSR data types - vsew
-  typedef enum logic[2:0] {
-    VSEW_8 = 3'b000,
-    VSEW_16 = 3'b001,
-    VSEW_32 = 3'b010,
-    VSEW_INVALID = 3'b111
-  } vsew_e;
-   // Vector CSR data types - vlmul
-  typedef enum logic[2:0] {
-    VLMUL_F8 = 3'b101,
-    VLMUL_F4 = 3'b110,
-    VLMUL_F2 = 3'b111,
-    VLMUL_1  = 3'b000,
-    VLMUL_2  = 3'b001,
-    VLMUL_4  = 3'b010,
-    VLMUL_8  = 3'b011
-  } vlmul_e;
-
 
   ////////////////
   // IO Structs //
@@ -114,14 +60,7 @@ package cve2_pkg;
     OPCODE_BRANCH   = 7'h63,
     OPCODE_JALR     = 7'h67,
     OPCODE_JAL      = 7'h6f,
-    OPCODE_SYSTEM   = 7'h73,
-    // Vector extension
-    OPCODE_LOAD_V   = 7'h07,
-    OPCODE_STORE_V  = 7'h27,
-    OPCODE_OP_V     = 7'h57,
-    OPCODE_OP_VX    = 7'h5b, // custom 2
-    OPCODE_LOAD_VX  = 7'h0b, // custom 1
-    OPCODE_STORE_VX = 7'h2b // custom 0
+    OPCODE_SYSTEM   = 7'h73
   } opcode_e;
 
 
@@ -171,8 +110,6 @@ package cve2_pkg;
     ALU_LTU,
     ALU_GE,
     ALU_GEU,
-    ALU_GT,
-    ALU_GTU,
     ALU_EQ,
     ALU_NE,
     // RV32B
@@ -230,14 +167,6 @@ package cve2_pkg;
     ALU_CLMUL,
     ALU_CLMULR,
     ALU_CLMULH,
-   
-    // Vector extension
-    ALU_MOVE,
-    ALU_MAC,
-    ALU_NMSAC,
-    ALU_MADD,
-    ALU_NMSUB,
-    ALU_SLIDE,
 
     // Cyclic Redundancy Check
     ALU_CRC32_B,
@@ -300,27 +229,23 @@ package cve2_pkg;
   //////////////
 
   // Operand a selection
-  typedef enum logic[2:0] {   // added a bit to support vector extension
+  typedef enum logic[1:0] {
     OP_A_REG_A,
-    OP_A_VREG,              // Vector extension
     OP_A_FWD,
     OP_A_CURRPC,
     OP_A_IMM
   } op_a_sel_e;
 
   // Immediate a selection
-  typedef enum logic [1:0] {  // added a bit to support vector extension
+  typedef enum logic {
     IMM_A_Z,
-    IMM_A_ZERO,
-    IMM_A_V                   // Vector extension
+    IMM_A_ZERO
   } imm_a_sel_e;
 
   // Operand b selection
-  typedef enum logic[1:0] {      // added a bit to support vector extension
+  typedef enum logic {
     OP_B_REG_B,
-    OP_B_VREG,                // Vector extension
-    OP_B_IMM,
-    OP_B_SLIDE                // Vector extension
+    OP_B_IMM
   } op_b_sel_e;
 
   // Immediate b selection
@@ -330,17 +255,14 @@ package cve2_pkg;
     IMM_B_B,
     IMM_B_U,
     IMM_B_J,
-    // Vector extension - vsetivl{i} immediate
-    IMM_B_VCFG,
     IMM_B_INCR_PC,
     IMM_B_INCR_ADDR
   } imm_b_sel_e;
 
   // Regfile write data selection
-  typedef enum {
+  typedef enum logic {
     RF_WD_EX,
-    RF_WD_CSR,
-    RF_WD_COPROC // Only used when XInterface = 1
+    RF_WD_CSR
   } rf_wd_sel_e;
 
   //////////////
@@ -731,58 +653,6 @@ package cve2_pkg;
     rvfi_csr_elmt_t pmpaddr14;
     rvfi_csr_elmt_t pmpaddr15;
   } rvfi_csr_t;
-
-  // CV-X-IF
-  parameter int unsigned X_NUM_RS       = 2;
-  parameter int unsigned X_ID_WIDTH     = 4;
-  parameter int unsigned X_RFR_WIDTH    = 32;
-  parameter int unsigned X_RFW_WIDTH    = 32;
-  parameter int unsigned X_HARTID_WIDTH = 32;
-  parameter int unsigned X_DUAL_READ    = 0;
-  parameter int unsigned X_DUAL_WRITE   = 0;
-
-  typedef logic [X_NUM_RS+X_DUAL_READ-1:0] readregflags_t;
-  typedef logic [X_DUAL_WRITE:0]           writeregflags_t;
-  typedef logic [X_ID_WIDTH-1:0]           id_t;
-  typedef logic [X_HARTID_WIDTH-1:0]       hartid_t;
-
-  // Issue Interface
-  typedef struct packed {
-    logic [31:0] instr;
-    hartid_t     hartid;
-    id_t         id;
-  } x_issue_req_t;
-
-  typedef struct packed {
-    logic           accept;
-    writeregflags_t writeback;
-    readregflags_t  register_read;
-  } x_issue_resp_t;
-
-  // Register Interface
-  typedef struct packed {
-    hartid_t                              hartid;
-    id_t                                  id;
-    logic [X_NUM_RS-1:0][X_RFR_WIDTH-1:0] rs;
-    readregflags_t                        rs_valid;
-  } x_register_t;
-
-  // Commit Interface
-  typedef struct packed {
-    hartid_t hartid;
-    id_t     id;
-    logic    commit_kill;
-  } x_commit_t;
-
-  // Result Interface
-  typedef struct packed {
-    hartid_t                hartid;
-    id_t                    id;
-    logic [X_RFW_WIDTH-1:0] data;
-    logic [4:0]             rd;
-    writeregflags_t         we;
-  } x_result_t;
-
 
 endpackage
 

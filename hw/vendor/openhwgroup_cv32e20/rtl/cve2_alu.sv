@@ -7,8 +7,7 @@
  * Arithmetic logic unit
  */
 module cve2_alu #(
-  parameter cve2_pkg::rv32b_e RV32B = cve2_pkg::RV32BNone,
-  parameter bit RV32VX = 1'b0
+  parameter cve2_pkg::rv32b_e RV32B = cve2_pkg::RV32BNone
 ) (
   input  cve2_pkg::alu_op_e operator_i,
   input  logic [31:0]       operand_a_i,
@@ -28,11 +27,6 @@ module cve2_alu #(
   output logic [31:0]       adder_result_o,
   output logic [33:0]       adder_result_ext_o,
 
-  // Vector extension
-  input  logic              vec_instr_i,
-  input  logic              mem_op_i,
-  input  logic [2:0]        vsew_i,
-  
   output logic [31:0]       result_o,
   output logic              comparison_result_o,
   output logic              is_equal_result_o
@@ -57,14 +51,12 @@ module cve2_alu #(
   logic        adder_op_b_negate;
   logic [32:0] adder_in_a, adder_in_b;
   logic [31:0] adder_result;
-  logic [1:0]  adder_ew;
 
   always_comb begin
     adder_op_a_shift1 = 1'b0;
     adder_op_a_shift2 = 1'b0;
     adder_op_a_shift3 = 1'b0;
     adder_op_b_negate = 1'b0;
-    adder_ew = ( RV32VX && vec_instr_i && !mem_op_i) ? vsew_i[1:0] : 2'b10;  // default to 32-bit
     unique case (operator_i)
       // Adder OPs
       ALU_SUB,
@@ -74,14 +66,9 @@ module cve2_alu #(
       ALU_GE,   ALU_GEU,
       ALU_LT,   ALU_LTU,
       ALU_SLT,  ALU_SLTU,
-      
-      // Vector OPs
-      ALU_NMSAC, ALU_NMSUB,
-      
+
       // MinMax OPs (RV32B Ops)
       ALU_MIN,  ALU_MINU,
-      //ALU_LE, ALU_LEU,
-      ALU_GT, ALU_GTU,
       ALU_MAX,  ALU_MAXU: adder_op_b_negate = 1'b1;
 
       // Address Calculation OPs (RV32B Ops)
@@ -114,24 +101,9 @@ module cve2_alu #(
     endcase
   end
 
-  if (RV32VX) begin : gen_frac_add
-    // Vector extension: fracturable adder to support 8-bit and 16-bit ops, will be used also for scalar instruction
-    cve2_fracturable_adder #(
-      .PIPE_WIDTH(32)
-    ) adder_inst (
-      .operand_a_i(adder_in_a),
-      .operand_b_i(adder_in_b),
-      .result_o(adder_result_ext_o),
-      .sew_i(adder_ew),
-      .is_sub_i(adder_op_b_negate)
-    );
-  end else begin : gen_no_frac_add
-    // no fractional addition support
-    // actual adder
-    assign adder_result_ext_o = $unsigned(adder_in_a) + $unsigned(adder_in_b);
-  end
+  // actual adder
+  assign adder_result_ext_o = $unsigned(adder_in_a) + $unsigned(adder_in_b);
 
-  
   assign adder_result       = adder_result_ext_o[32:1];
 
   assign adder_result_o     = adder_result;
@@ -141,20 +113,18 @@ module cve2_alu #(
   ////////////////
 
   logic is_equal;
-  // bit 3:1 used only in rv32vx mode
-  logic [3:0] is_greater_equal;  // handles both signed and unsigned forms
+  logic is_greater_equal;  // handles both signed and unsigned forms
   logic cmp_signed;
 
   always_comb begin
     unique case (operator_i)
       ALU_GE,
       ALU_LT,
-      //ALU_LE,
-      ALU_GT,
       ALU_SLT,
       // RV32B only
       ALU_MIN,
       ALU_MAX: cmp_signed = 1'b1;
+
       default: cmp_signed = 1'b0;
     endcase
   end
@@ -164,70 +134,10 @@ module cve2_alu #(
 
   // Is greater equal
   always_comb begin
-    // Distinguish vec subword ops
-    is_greater_equal = '0;
-    if (RV32VX && vec_instr_i && !mem_op_i) begin
-      // 8-bit case
-      if (adder_ew == 2'b00) begin
-        if ((operand_a_i[7] ^ operand_b_i[7]) == 1'b0) begin
-          is_greater_equal[0] = (adder_result[7] == 1'b0);
-        end else begin
-          is_greater_equal[0] = operand_a_i[7] ^ (cmp_signed);
-        end
-        if ((operand_a_i[15] ^ operand_b_i[15]) == 1'b0) begin
-          is_greater_equal[1] = (adder_result[15] == 1'b0);
-        end else begin
-          is_greater_equal[1] = operand_a_i[15] ^ (cmp_signed);
-        end
-        if ((operand_a_i[23] ^ operand_b_i[23]) == 1'b0) begin
-          is_greater_equal[2] = (adder_result[23] == 1'b0);
-        end else begin
-          is_greater_equal[2] = operand_a_i[23] ^ (cmp_signed);
-        end
-        if ((operand_a_i[31] ^ operand_b_i[31]) == 1'b0) begin
-          is_greater_equal[3] = (adder_result[31] == 1'b0);
-        end else begin
-          is_greater_equal[3] = operand_a_i[31] ^ (cmp_signed);
-        end
-      end else if (adder_ew == 2'b01) begin
-        if ((operand_a_i[15] ^ operand_b_i[15]) == 1'b0) begin
-          is_greater_equal[0] = (adder_result[15] == 1'b0);
-          is_greater_equal[1] = is_greater_equal[0];
-        end else begin
-          is_greater_equal[0] = operand_a_i[15] ^ (cmp_signed);
-          is_greater_equal[1] = is_greater_equal[0];
-        end
-         if ((operand_a_i[31] ^ operand_b_i[31]) == 1'b0) begin
-          is_greater_equal[2] = (adder_result[31] == 1'b0);
-          is_greater_equal[3] = is_greater_equal[2];
-        end else begin
-          is_greater_equal[2] = operand_a_i[31] ^ (cmp_signed);
-          is_greater_equal[3] = is_greater_equal[2];
-        end
-      end else begin
-        // 32-bit case
-        if ((operand_a_i[31] ^ operand_b_i[31]) == 1'b0) begin
-          is_greater_equal[0] = (adder_result[31] == 1'b0);
-          is_greater_equal[1] = (adder_result[31] == 1'b0);
-          is_greater_equal[2] = (adder_result[31] == 1'b0);
-          is_greater_equal[3] = (adder_result[31] == 1'b0);
-        end else begin
-          is_greater_equal[0] = operand_a_i[31] ^ (cmp_signed);
-          is_greater_equal[1] = is_greater_equal[0];
-          is_greater_equal[2] = is_greater_equal[0];
-          is_greater_equal[3] = is_greater_equal[0];
-        end
-      end
-    end else if ((operand_a_i[31] ^ operand_b_i[31]) == 1'b0) begin
-      is_greater_equal[0] = (adder_result[31] == 1'b0);
-      is_greater_equal[1] = is_greater_equal[0];
-      is_greater_equal[2] = is_greater_equal[0];
-      is_greater_equal[3] = is_greater_equal[0];
+    if ((operand_a_i[31] ^ operand_b_i[31]) == 1'b0) begin
+      is_greater_equal = (adder_result[31] == 1'b0);
     end else begin
-      is_greater_equal[0] = operand_a_i[31] ^ (cmp_signed);
-      is_greater_equal[1] = is_greater_equal[0];
-      is_greater_equal[2] = is_greater_equal[0];
-      is_greater_equal[3] = is_greater_equal[0];
+      is_greater_equal = operand_a_i[31] ^ (cmp_signed);
     end
   end
 
@@ -244,26 +154,23 @@ module cve2_alu #(
   // (a[31] == 0 && b[31] == 1) => 1
 
   // generate comparison result
-  logic [3:0] cmp_result;
-  
+  logic cmp_result;
+
   always_comb begin
-    cmp_result = '0;
     unique case (operator_i)
-      ALU_EQ:             cmp_result[0] =  is_equal;
-      ALU_NE:             cmp_result[0] = ~is_equal;
+      ALU_EQ:             cmp_result =  is_equal;
+      ALU_NE:             cmp_result = ~is_equal;
       ALU_GE,   ALU_GEU,
       ALU_MAX,  ALU_MAXU: cmp_result = is_greater_equal; // RV32B only
-      //ALU_LE,   ALU_LEU:  cmp_result[0] = ~is_greater_equal[0] || is_equal; // RV32VX 32-bit only
-      ALU_GT,   ALU_GTU:  cmp_result[0] = is_greater_equal[0] && ~is_equal; // RV32VX only
       ALU_LT,   ALU_LTU,
       ALU_MIN,  ALU_MINU, //RV32B only
       ALU_SLT,  ALU_SLTU: cmp_result = ~is_greater_equal;
 
-      default: cmp_result[0] = is_equal;
+      default: cmp_result = is_equal;
     endcase
   end
 
-  assign comparison_result_o = cmp_result[0]; // not used by vec extension, only needed for branch
+  assign comparison_result_o = cmp_result;
 
   ///////////
   // Shift //
@@ -637,6 +544,12 @@ module cve2_alu #(
         bitcnt_partial[i] = bitcnt_partial[i-1] + {5'h0, bitcnt_bits[i]};
       end
     end
+
+    ///////////////
+    // Min / Max //
+    ///////////////
+
+    assign minmax_result = cmp_result ? operand_a_i : operand_b_i;
 
     //////////
     // Pack //
@@ -1383,6 +1296,7 @@ module cve2_alu #(
     assign unused_invbutterfly_result = invbutterfly_result;
     // RV32B result signals
     assign bitcnt_result       = '0;
+    assign minmax_result       = '0;
     assign pack_result         = '0;
     assign sext_result         = '0;
     assign singlebit_result    = '0;
@@ -1397,28 +1311,6 @@ module cve2_alu #(
     assign imd_val_d_o         = '{default: '0};
     assign imd_val_we_o        = '{default: '0};
   end
-
-    ///////////////
-    // Min / Max //
-    ///////////////
-    always_comb begin
-      if (RV32VX) begin
-        if (vec_instr_i && !mem_op_i) begin
-          minmax_result[31:24] = cmp_result[3] ? operand_a_i[31:24] : operand_b_i[31:24];
-          minmax_result[23:16] = cmp_result[2] ? operand_a_i[23:16] : operand_b_i[23:16];
-          minmax_result[15:8]  = cmp_result[1] ? operand_a_i[15:8]  : operand_b_i[15:8];
-          minmax_result[7:0]   = cmp_result[0] ? operand_a_i[7:0]   : operand_b_i[7:0];
-        end else begin
-          minmax_result = cmp_result[0] ? operand_a_i : operand_b_i;
-        end
-      end else begin
-        if (RV32B != RV32BNone) begin
-          minmax_result = cmp_result[0] ? operand_a_i : operand_b_i;
-        end else
-          minmax_result = 32'h0;
-      end
-    end
-
 
   ////////////////
   // Result mux //
@@ -1437,12 +1329,7 @@ module cve2_alu #(
       ALU_ADD,  ALU_SUB,
       // RV32B
       ALU_SH1ADD, ALU_SH2ADD,
-      ALU_SH3ADD,
-      // Vector operations TODO: maybe no need to use flag here??
-      ALU_MOVE,
-      ALU_MAC, ALU_NMSAC,
-      ALU_MADD, ALU_NMSUB,
-      ALU_SLIDE : result_o = adder_result;
+      ALU_SH3ADD: result_o = adder_result;
 
       // Shift Operations
       ALU_SLL,  ALU_SRL,
@@ -1459,10 +1346,8 @@ module cve2_alu #(
       // Comparison Operations
       ALU_EQ,   ALU_NE,
       ALU_GE,   ALU_GEU,
-      //ALU_LE,   ALU_LEU,
-      ALU_GT,   ALU_GTU,
       ALU_LT,   ALU_LTU,
-      ALU_SLT,  ALU_SLTU: result_o = {31'h0,cmp_result[0]};
+      ALU_SLT,  ALU_SLTU: result_o = {31'h0,cmp_result};
 
       // MinMax Operations (RV32B)
       ALU_MIN,  ALU_MAX,
