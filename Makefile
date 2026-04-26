@@ -8,6 +8,9 @@ MAKE                       = make
 mkfile_path := $(shell dirname "$(realpath $(firstword $(MAKEFILE_LIST)))")
 $(info $$You are executing from: $(mkfile_path))
 
+# Number of parallel jobs for builds (default: 1)
+JOBS ?= 1
+
 # Include the self-documenting tool
 export FILE_FOR_HELP=$(mkfile_path)/Makefile
 
@@ -67,7 +70,7 @@ COMPILER_PREFIX ?= riscv32-unknown-
 COMPILER_FLAGS ?= -fno-tree-vectorize #disable autovectorization because not fully supported and causes crashes
 
 # Arch options are any RISC-V ISA string supported by the CPU. Default 'rv32imc'
-ARCH     ?= rv32imc
+ARCH     ?= rv32imczve32x_zicsr
 
 # Path relative from the location of sw/Makefile from which to fetch source files. The directory of that file is the default value.
 SOURCE 	 ?= $(".")
@@ -218,7 +221,7 @@ app-list:
 
 ## Verilator simulation with C++
 verilator-sim:
-	$(FUSESOC) --cores-root . run --no-export --target=sim --tool=verilator $(FUSESOC_FLAGS) --build openhwgroup.org:systems:core-v-mini-mcu ${FUSESOC_PARAM} 2>&1 | tee buildsim.log
+	$(FUSESOC) --cores-root . run --no-export --target=sim --tool=verilator $(FUSESOC_FLAGS) --build openhwgroup.org:systems:core-v-mini-mcu ${FUSESOC_PARAM} --make_options="-j $(JOBS)" 2>&1 | tee buildsim.log
 
 ## Verilator simulation with SystemC
 verilator-sim-sc:

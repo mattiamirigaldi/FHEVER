@@ -4,9 +4,9 @@
 #include <inttypes.h>
 
 
-//#define N 10            // CASO 1: FUNZIONA
+#define N 10            // CASO 1: FUNZIONA
 //#define N 1024        // CASO 2: FUNZIONA
-#define N 4096        // CASO 3
+//#define N 4096        // CASO 3
 //#define N 1030        // CASO 4: per testare caso in cui n non è multiplo di VLMAX
 
 
