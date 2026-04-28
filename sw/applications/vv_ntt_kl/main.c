@@ -1,94 +1,330 @@
+// TRADUZIONE IN C DEL CODICE PRESENTE NELLA REPO GITHUB
+
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <inttypes.h>
+#include <stdio.h>
+#include <math.h>
+#include <time.h>
+#include <stdbool.h>
 
-#include "kernels.h"
-#include "../../SEAL_embedded/lib/ntt.h"
-#include "../../SEAL_embedded/lib/parameters.h"
+#include "ntt-rvv.h"
 
+#define RDCYCLE(var) __asm__ __volatile__("rdcycle %0" : "=r"(var))
 
+typedef unsigned __int128 uint128_t;
 
-static const uint32_t MOD_Q = 134012929; // MOD_Q = 134.012.929 (modulo primo)
+uint64_t *input_scalar;
+uint64_t *input_test;
+uint64_t *rootOfUnityTable;
+uint64_t *rootOfUnityInverseTable;
+uint64_t *preconRootOfUnityTable;
+uint64_t *preconRootOfUnityInverseTable;
 
- 
-
-
-void generate_vecs(uint32_t *a, uint32_t n, uint32_t modulus)
+uint32_t msb(uint32_t t)
 {
-    for (uint32_t i = 0; i < n; i++)
+    uint32_t r = 1;
+
+    while (t >>= 1)
     {
-        a[i] = (uint32_t)((3 * i + 7) % modulus);   // random values
+        r++;
     }
+    return r;
 }
 
+uint64_t xorshift_state = 1;
 
-void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
-    for(int i = 0; i < n; i++) {
-        if (a[i] != a_ref[i]) {
-            printf("Errore alla posizione %d: \n got   =%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
-            return;
+uint64_t generate_random_number_64_bits(void)
+{
+    uint64_t x = xorshift_state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    xorshift_state = x;
+    return x;
+}
+
+bool arrays_match(uint64_t *input_scalar, uint64_t *input_test, uint32_t p)
+{
+    for (uint32_t i = 0; i < p; i++)
+    {
+        if (input_scalar[i] != input_test[i])
+        {
+            return false;
         }
     }
-    printf("Test superato!\n");
+
+    return true;
 }
 
-
-
-
-
-int main(int argc, char *argv[])
+/* Cooley-Tukey */
+void ntt_scalar(
+    const uint32_t p, uint32_t t, uint32_t logt, const uint64_t modulus, uint64_t *element,
+    const uint64_t *rootOfUnityTable, const uint64_t *preconRootOfUnityTable)
 {
-    const uint32_t p = N;
-    const uint32_t t = N;
-    const uint32_t logt = 10;   // per N=1024
+    uint32_t m;
 
-    Parms parms;
-    uint32_t *ntt_roots       = (uint32_t *)malloc(sizeof(uint32_t) * p);
-
-
-    uint32_t *input_original             = (uint32_t *)malloc(sizeof(uint32_t) * p);
-    uint32_t *vec_korn                   = (uint32_t *)malloc(sizeof(uint32_t) * p);
-    uint32_t *vec_seal                   = (uint32_t *)malloc(sizeof(uint32_t) * p);
-    uint32_t *root_of_unity_table        = (uint32_t *)malloc(sizeof(uint32_t) * p);
-    uint32_t *precon_root_of_unity_table = (uint32_t *)malloc(sizeof(uint32_t) * p);
-
-    if (!input_original || !vec_korn || !vec_seal)
+    for (m = 1; m < p; m <<= 1, t >>= 1, --logt)
     {
-        printf("Errore: malloc fallita.\n");
-        free(input_original);
-        free(vec_korn);
-        free(vec_seal);
-        return 1;
+        uint32_t i;
+
+        for (i = 0; i < m; ++i)
+        {
+            uint64_t omega = rootOfUnityTable[i + m];
+            uint64_t preconOmega = preconRootOfUnityTable[i + m];
+            uint32_t j1, j2;
+
+            for (j1 = i << logt, j2 = j1 + t; j1 < j2; ++j1)
+            {
+                uint64_t omegaFactor = element[j1 + t];
+
+                uint64_t q = (uint64_t)(((uint128_t)omegaFactor * preconOmega) >> 64);
+
+                uint64_t mult1 = (uint64_t)(omegaFactor * omega);
+                uint64_t mult2 = (uint64_t)(q * modulus);
+                uint64_t loVal;
+                uint64_t aux2;
+
+                omegaFactor = (uint64_t)(mult1 - mult2);
+                if (omegaFactor >= modulus)
+                {
+                    omegaFactor -= modulus;
+                }
+
+                loVal = element[j1];
+
+                aux2 = loVal + omegaFactor;
+                if (aux2 >= modulus)
+                {
+                    aux2 -= modulus;
+                }
+                element[j1] = aux2;
+
+                aux2 = loVal - omegaFactor;
+                if (aux2 >= modulus)
+                {
+                    aux2 += modulus;
+                }
+                element[j1 + t] = aux2;
+            }
+        }
+    }
+}
+
+/* Gentleman-Sande */
+void intt_scalar(
+    const uint32_t p, const uint64_t modulus, uint64_t *element, const uint64_t *rootOfUnityInverseTable,
+    const uint64_t *preconRootOfUnityInverseTable, const uint64_t cycloOrderInv, const uint64_t preconCycloOrderInv)
+{
+    uint32_t i;
+
+    for (i = 0; i < p; i += 2)
+    {
+        uint64_t omega = rootOfUnityInverseTable[(i + p) >> 1];
+        uint64_t preconOmega = preconRootOfUnityInverseTable[(i + p) >> 1];
+        uint64_t omegaFactor = element[i + 1];
+        uint64_t loVal = element[i];
+        uint64_t aux2;
+        uint64_t q;
+        uint64_t mult1;
+        uint64_t mult2;
+
+        aux2 = loVal + omegaFactor;
+        if (aux2 >= modulus)
+        {
+            aux2 -= modulus;
+        }
+
+        q = (uint64_t)(((uint128_t)aux2 * preconCycloOrderInv) >> 64);
+
+        mult1 = (uint64_t)(aux2 * cycloOrderInv);
+        mult2 = (uint64_t)(q * modulus);
+        aux2 = (uint64_t)(mult1 - mult2);
+        if (aux2 >= modulus)
+        {
+            aux2 -= modulus;
+        }
+
+        element[i] = aux2;
+
+        aux2 = loVal - omegaFactor;
+        if (aux2 >= modulus)
+        {
+            aux2 += modulus;
+        }
+
+        q = (uint64_t)(((uint128_t)aux2 * preconOmega) >> 64);
+
+        mult1 = (uint64_t)(aux2 * omega);
+        mult2 = (uint64_t)(q * modulus);
+        aux2 = (uint64_t)(mult1 - mult2);
+        if (aux2 >= modulus)
+        {
+            aux2 -= modulus;
+        }
+
+        q = (uint64_t)(((uint128_t)aux2 * preconCycloOrderInv) >> 64);
+
+        mult1 = (uint64_t)(aux2 * cycloOrderInv);
+        mult2 = (uint64_t)(q * modulus);
+        aux2 = (uint64_t)(mult1 - mult2);
+        if (aux2 >= modulus)
+        {
+            aux2 -= modulus;
+        }
+
+        element[i + 1] = aux2;
     }
 
-    // GENERO INPUT:    
-    // uso due vettori (uno per seal ed uno per korn perchè lavorano inplace)
-    generate_vecs(input_original, p, MOD_Q);
-    memcpy(vec_korn, input_original, sizeof(uint32_t) * p);     
-    memcpy(vec_seal, input_original, sizeof(uint32_t) * p);
+    {
+        uint32_t m, t, logt;
 
-    // NTT KORN LAMBIOTE:
-    // ntt_korn_lambiote_vector(p, t, logt, MOD_Q, vec_korn, root_of_unity_table, precon_root_of_unity_table);
+        for (m = p >> 2, t = 2, logt = 2; m >= 1; m >>= 1, t <<= 1, ++logt)
+        {
+            for (i = 0; i < m; ++i)
+            {
+                uint64_t omega = rootOfUnityInverseTable[i + m];
+                uint64_t preconOmega = preconRootOfUnityInverseTable[i + m];
+                uint32_t j1, j2;
 
-    // NTT SEAL Embedded (Cooley Tukey):
-    set_parms_ckks(N, 1, &parms);
-    ntt_roots_initialize(&parms, ntt_roots);
-    ntt_inpl(&parms, ntt_roots, vec_seal);
-    // PRINT RISULTATO NTT:
-    for (int i = 0; i < p; i++) {
-        printf("i = %d: %"PRIu32" \n", i, vec_seal[i]);
+                for (j1 = i << logt, j2 = j1 + t; j1 < j2; ++j1)
+                {
+                    uint64_t hiVal = element[j1 + t];
+                    uint64_t loVal = element[j1];
+                    uint64_t aux2;
+                    uint64_t q;
+                    uint64_t mult1;
+                    uint64_t mult2;
+
+                    aux2 = loVal + hiVal;
+                    if (aux2 >= modulus)
+                    {
+                        aux2 -= modulus;
+                    }
+
+                    element[j1] = aux2;
+
+                    aux2 = loVal - hiVal;
+                    if (aux2 >= modulus)
+                    {
+                        aux2 += modulus;
+                    }
+
+                    q = (uint64_t)(((uint128_t)aux2 * preconOmega) >> 64);
+
+                    mult1 = (uint64_t)(aux2 * omega);
+                    mult2 = (uint64_t)(q * modulus);
+                    aux2 = (uint64_t)(mult1 - mult2);
+                    if (aux2 >= modulus)
+                    {
+                        aux2 -= modulus;
+                    }
+
+                    element[j1 + t] = aux2;
+                }
+            }
+
+            if (m == 1)
+            {
+                break;
+            }
+        }
     }
-    
+}
 
-    // COMPARE:
-    // compare_vecs(vec_korn, vec_seal, p);
-    
-    // free_ntts_mem();
-    free(input_original);
-    free(vec_korn);
-    free(vec_seal);
+void test_ntt_wrapper(const uint32_t p, const uint64_t modulus)
+{
+    const uint32_t t = p >> 1;
+    const uint32_t logt = msb(t);
+
+    for (uint32_t i = 0; i < p; i++)
+    {
+        input_scalar[i] = generate_random_number_64_bits() % modulus;
+        input_test[i] = input_scalar[i];
+
+        rootOfUnityTable[i] = generate_random_number_64_bits() % modulus;
+        preconRootOfUnityTable[i] = generate_random_number_64_bits() % modulus;
+    }
+
+    {
+        uint64_t start_cycles, end_cycles;
+        uint64_t cycles_scalar, cycles_vector;
+
+        ntt_scalar(p, t, logt, modulus, input_scalar, rootOfUnityTable, preconRootOfUnityTable);
+        RDCYCLE(start_cycles);
+        ntt_scalar(p, t, logt, modulus, input_scalar, rootOfUnityTable, preconRootOfUnityTable);
+        RDCYCLE(end_cycles);
+        cycles_scalar = end_cycles - start_cycles;
+
+        ntt_korn_lambiote_vector(p, t, logt, modulus, input_test, rootOfUnityTable, preconRootOfUnityTable);
+        RDCYCLE(start_cycles);
+        ntt_korn_lambiote_vector(p, t, logt, modulus, input_test, rootOfUnityTable, preconRootOfUnityTable);
+        RDCYCLE(end_cycles);
+        cycles_vector = end_cycles - start_cycles;
+
+        printf("scalar: %lu, vector: %lu cycles\n", cycles_scalar, cycles_vector);
+    }
+}
+
+void test_intt_wrapper(const uint32_t p, const uint64_t modulus)
+{
+    uint64_t cycloOrderInv = generate_random_number_64_bits() % modulus;
+    uint64_t preconCycloOrderInv = generate_random_number_64_bits() % modulus;
+
+    for (uint32_t i = 0; i < p; i++)
+    {
+        input_scalar[i] = generate_random_number_64_bits() % modulus;
+        input_test[i] = input_scalar[i];
+
+        rootOfUnityInverseTable[i] = generate_random_number_64_bits() % modulus;
+        preconRootOfUnityInverseTable[i] = generate_random_number_64_bits() % modulus;
+    }
+
+    {
+        uint64_t start_cycles, end_cycles;
+        uint64_t cycles_scalar, cycles_vector;
+
+        intt_scalar(p, modulus, input_scalar, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
+        RDCYCLE(start_cycles);
+        intt_scalar(p, modulus, input_scalar, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
+        RDCYCLE(end_cycles);
+        cycles_scalar = end_cycles - start_cycles;
+
+        intt_pease_vector_mulh(p, modulus, input_test, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
+        RDCYCLE(start_cycles);
+        intt_pease_vector_mulh(p, modulus, input_test, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
+        RDCYCLE(end_cycles);
+        cycles_vector = end_cycles - start_cycles;
+
+        printf("scalar: %lu, vector: %lu cycles\n", cycles_scalar, cycles_vector);
+    }
+}
+
+int main(void)
+{
+    const uint64_t modulus = 10023405405ULL;
+    const uint32_t p = 1024U;
+
+    uint32_t max_gvl = __builtin_epi_vsetvl(p, __epi_e64, __epi_m1);
+    (void)max_gvl;
+
+    input_scalar = (uint64_t *)malloc(sizeof(uint64_t) * p);
+    input_test = (uint64_t *)malloc(sizeof(uint64_t) * p);
+    rootOfUnityTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
+    rootOfUnityInverseTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
+    preconRootOfUnityTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
+    preconRootOfUnityInverseTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
+
+    printf("p: %u\n", p);
+
+    test_ntt_wrapper(p, modulus);
+    test_intt_wrapper(p, modulus);
+
+    free(input_scalar);
+    free(input_test);
+    free(rootOfUnityTable);
+    free(rootOfUnityInverseTable);
+    free(preconRootOfUnityTable);
+    free(preconRootOfUnityInverseTable);
 
     return 0;
 }

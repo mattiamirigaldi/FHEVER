@@ -112,11 +112,11 @@ int main(int argc, char *argv[])
     
 
     // ALLOCAZIONE DINAMICA DEI VETTORI (che quindi vanno nel heap):
-    uint32_t *a             = (uint32_t *) malloc(N * sizeof(uint32_t));   
-    uint32_t *b             = (uint32_t *) malloc(N * sizeof(uint32_t));   
-    uint32_t *prod_mod      = (uint32_t *) malloc(N * sizeof(uint32_t));
-    uint32_t *prod_mod_seal = (uint32_t *) malloc(N * sizeof(uint32_t));
-    uint8_t  *differences   = (uint8_t *)  malloc(N * sizeof(uint8_t)); 
+    uint32_t *a              = (uint32_t *) malloc(N * sizeof(uint32_t));   
+    uint32_t *b              = (uint32_t *) malloc(N * sizeof(uint32_t));   
+    uint32_t *prod_mod       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *prod_mod_seal  = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint8_t  *differences    = (uint8_t *)  malloc(N * sizeof(uint8_t)); 
     
     // ALLOCAZIONE VARIABILI PER CYCLES:
     uint32_t cycles_seal_before, cycles_seal_after;
@@ -152,49 +152,35 @@ int main(int argc, char *argv[])
         profile_SEAL_mul_mod(a, b, prod_mod_seal, &modulus, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);          // LETTURA CSR
 
-        /*
+        
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);          // LETTURA CSR
         // Chiamo la funzione da testare:
-        cve2_barrett_reduce_64input_32modulus_vmv(bar_res, input_0, input_1, modulus, n_runtime);
+        cve2_mul_mod(prod_mod, a, b, modulus, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);           // LETTURA CSR
         // Verifico che il risultato sia corretto:
-        compare_vecs(bar_res, bar_res_seal, n_runtime);
-        compare_vecs_bool(bar_res, bar_res_seal, differences, n_runtime);
-        */
+        compare_vecs(prod_mod, prod_mod_seal, n_runtime);
 
-        
+        /*
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_vmv_before);          // LETTURA CSR
         // Chiamo la funzione da testare:
         cve2_mul_mod_vmv(prod_mod, a, b, modulus, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_vmv_after);           // LETTURA CSR
         // Verifico che il risultato sia corretto:
         compare_vecs(prod_mod, prod_mod_seal, n_runtime);
+        */
         
-        
-
-        //CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_vmv_before);          // LETTURA CSR
-        // Chiamo la funzione da testare:
-        //cve2_barrett_reduce_64input_32modulus_vmv(bar_res, input_0, input_1, modulus, n_runtime);
-        //CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_vmv_after);           // LETTURA CSR
-        // Verifico che il risultato sia corretto:
-        //compare_vecs(bar_res, bar_res_seal, n_runtime);
-        //compare_vecs_bool(bar_res, bar_res_seal, differences, n_runtime);
-
-
-        
-        /*
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
         // Chiamo la funzione da testare:
-        // ...
+        cve2_mul_mod_4mul(prod_mod, a, b, modulus, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
         // Verifico che il risultato sia corretto:
-        // compare_vecs(prod_high, prod_high_seal, n_runtime);
-        */
+        compare_vecs(prod_mod, prod_mod_seal, n_runtime);
+
 
         printf("TEST:%d - SEAL            CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
-        //printf("TEST:%d - CVE2 (1mul)     CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
-        printf("TEST:%d - CVE2 (1mul vmv) CYCLES:%d\n", testnum, cycles_cve2_vmv_after - cycles_cve2_vmv_before);
-        //printf("TEST:%d - CVE2 (4mul)     CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
+        printf("TEST:%d - CVE2 (1mul)     CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
+        //printf("TEST:%d - CVE2 (1mul vmv) CYCLES:%d\n", testnum, cycles_cve2_vmv_after - cycles_cve2_vmv_before);
+        printf("TEST:%d - CVE2 (4mul)     CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
     }
     
     
