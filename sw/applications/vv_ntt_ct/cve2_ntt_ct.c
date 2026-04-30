@@ -3,7 +3,20 @@
 #include "../../SEAL_embedded/lib/ntt.h"            // per ntt_inpl()
 #include "../../SEAL_embedded/lib/uintmodarith.h"   // per mul_mod()
 
+
 #define CVE2_NOINLINE __attribute__((noinline))
+
+#define VRF_BASE_ADDR   0x00070000u
+#define VRF_ELEMS       128u
+#define VRF_WORD_SIZE   4u
+#define VRF_VEC_BYTES   (VRF_ELEMS * VRF_WORD_SIZE)
+#define VRF_REG_ADDR(vreg) ((volatile uint32_t *)(VRF_BASE_ADDR + ((vreg) * VRF_VEC_BYTES)))
+
+
+#define CVE2_VRF_BASE_REG 8
+#define CVE2_VRF_VLMAX_WORDS 128
+#define CVE2_VRF_BUFFER_WORDS ((32 - CVE2_VRF_BASE_REG) * CVE2_VRF_VLMAX_WORDS)
+
 
 
 
@@ -612,6 +625,48 @@ void cve2_ntt_ct_bar_seal_m4(const Parms *parms, const uint32_t *ntt_roots, uint
 //                                  M1 GATHER                                              //
 /////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////
+CVE2_NOINLINE int cve2_gather_load_vrf(uint32_t *restrict vec, const uint32_t *restrict ntt_roots, int j_start, int tt, int h, Modulus *restrict mod, int vreg_u, int vreg_v){
+    volatile uint32_t *restrict vrf_u = VRF_REG_ADDR(vreg_u);
+    volatile uint32_t *restrict vrf_v = VRF_REG_ADDR(vreg_v);
+
+    int groups_per_vreg = 128 / tt;
+    if (groups_per_vreg < 1) {
+        groups_per_vreg = 1;
+    }
+
+    int groups_left = h - j_start;
+
+    int groups_now = groups_per_vreg;
+    if (groups_now > groups_left) {
+        groups_now = groups_left;
+    }
+
+    volatile uint32_t *restrict u_dst = vrf_u;
+    volatile uint32_t *restrict v_dst = vrf_v;
+
+    for (int g = 0; g < groups_now; g++) {
+
+        int j = j_start + g;
+        int kstart = j * 2 * tt;
+
+        uint32_t root = ntt_roots[h + j];
+
+        uint32_t *restrict u_src = &vec[kstart];
+        uint32_t *restrict v_src = &vec[kstart + tt];
+
+        for (int z = 0; z < tt; z++) {
+            *u_dst++ = u_src[z];
+            *v_dst++ = mul_mod(v_src[z], root, mod);
+        }
+    }
+
+    asm volatile("" ::: "memory");
+
+    return groups_now * tt;
+}
+
+
+// LENTO
 CVE2_NOINLINE void cve2_gather_load(uint32_t *restrict start_addr, uint32_t *restrict u_gathered, uint32_t *restrict v_gathered, uint32_t *restrict ntt_roots, uint32_t *restrict ntt_roots_gathered, int tt, int h){
     for(int j=0; j<h; j++){
         int kstart = j*2*tt;
@@ -624,6 +679,8 @@ CVE2_NOINLINE void cve2_gather_load(uint32_t *restrict start_addr, uint32_t *res
     }
 }
 
+
+// MESSA IN KERNEL_END
 CVE2_NOINLINE void cve2_strided_load(uint32_t *start_addr, uint32_t *u_gathered, uint32_t *v_gathered, int tt, int n){
     const uint32_t *start_addr_u_ptr   = start_addr;                
     const uint32_t *start_addr_v_ptr   = start_addr + tt;                
@@ -673,6 +730,11 @@ CVE2_NOINLINE void cve2_strided_load(uint32_t *start_addr, uint32_t *u_gathered,
 }
 
 
+
+
+
+
+
 // SERVE STORE PERCHE' LAVORANDO SU PIU' GRUPPI ADESSO HO:
 // VETTORE U_finale = contiene risultati di tutte le add_mod dei vari gruppi = add, add, add, add, ...
 // VETTORE V_finale = contiene risultati di tutte le sub_mod dei vari grupp  = sub, sub, sub, sub, ...
@@ -692,127 +754,170 @@ CVE2_NOINLINE void cve2_scatter_store(uint32_t *restrict vec, uint32_t *restrict
 
 
 
-CVE2_NOINLINE void cve2_kernel_start(int n, Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t ntt_root, uint32_t *restrict vec){
-    //int n                  = parms->coeff_count;               // n_rimanenti = n = coeff_count  
-    //uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
-    //uint32_t q_meno1       = q-1;
-    ///int h = 1;
-    int tt = n / 2;
-    int n_rimanenti = tt;                            // n_rimanenti = n
-    //Modulus *mod = parms->curr_modulus;         // struct Modulus che contiene il valore del modulo e i costanti per la barrett reduction
-    
-    
-    uint32_t s = ntt_root; 
-    uint32_t *restrict vec_low_ptr  = &vec[0];
-    uint32_t *restrict vec_high_ptr = &vec[tt];
-    //uint32_t *restrict v_ptr = &v[0];    // reset v_ptr
-    
 
-    for (int k = 0; k < tt; k++)  
-    {
-        vec_high_ptr[k] = mul_mod(vec_high_ptr[k], s, mod);
+
+
+
+
+
+
+
+CVE2_NOINLINE void cve2_kernel_start(Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t ntt_root, uint32_t *restrict vec, int tt, int kstart){
+    // VERSIONE ORIGINALE: risultato della mul_mod viene salvato in RAM dentro vec_high_ptr e poi caricato in  VRF con load vettoriale
+    int n_rimanenti = tt;
+
+    uint32_t *restrict vec_low_ptr  = &vec[kstart];
+    uint32_t *restrict vec_high_ptr = &vec[kstart + tt];
+
+    for (int k = 0; k < tt; k++) {
+        vec_high_ptr[k] = mul_mod(vec_high_ptr[k], ntt_root, mod);
     }
 
-    uint32_t *restrict v_ptr = &vec_high_ptr[0];    // reset v_ptr
+    uint32_t *restrict v_ptr = vec_high_ptr;
 
-    
-    // ALGORITHM FOR + BUTTERFLY SENZA MUL_MOD:
-    asm volatile(                               // volatile dice al compilatore di non ottimizzare perchè lavoriamo sui registri  
-        "1:\n"                                  // etichetta (label) di inizio loop
-        "blez %[n_rimanenti], 2f\n"             // se n_rimanenti  > 0  continua 
-                                                // se n_rimanenti <= 0  salta alla label "2" (f=forward) 
+    asm volatile(
+        "1:\n"
+        "blez %[n_rimanenti], 2f\n"
 
-        // SET VL:
         "vsetvli t0, %[n_rimanenti], e32, m1\n"
-        
-        // LOAD:
-        "vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
-        "vle32.v v3, 0(%[v_ptr])\n"             // v3[i] = V = mul_mod(vec[k + tt], s, mod);
 
-        // A QUESTO PUNTO:
-        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-        // v1[i] = U = vec[k]
+        "vle32.v v1, 0(%[vec_low_ptr])\n"
+        "vle32.v v3, 0(%[v_ptr])\n"
 
-        // ADD_MOD      vec[k] = add_mod(u, v, mod);       
-        // 1) ADD_NOCARRY_UINT32:
-        "vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
-        // 2) SHIFT_RESULT:
-        "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
-                                                // v0[i] = 0                             se v4[i] <= q-1                                      
-        "vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
-                                                // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
-        "vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
-                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
-        "vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
-                                                // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
-        
-        // A QUESTO PUNTO:
-        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-        // v1[i] = U = vec[k]
-        // v4[i] = add_mod(u, v, mod);    
+        // add_mod: vec_low = u + v mod q
+        "vadd.vv v4, v1, v3\n"
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"
+        "vsub.vx v2, v0, x0\n"
+        "vand.vx v2, v2, %[q]\n"
+        "vsub.vv v4, v2, v4\n"
 
+        // neg_mod(v)
+        "vmsgtu.vx v0, v3, x0\n"
+        "vsub.vx v2, v0, x0\n"
+        "vsub.vx v5, v3, %[q]\n"
+        "vand.vv v2, v2, v5\n"
 
+        // sub_mod: vec_high = u - v mod q
+        "vadd.vv v5, v1, v2\n"
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"
+        "vsub.vx v6, v0, x0\n"
+        "vand.vx v6, v6, %[q]\n"
+        "vsub.vv v5, v6, v5\n"
 
-        // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
-        // 1) NEG_MOD:
-        "vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
-                                    // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
-        "vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
-                                    // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
-        "vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
-        "vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
-                                    // se v2[i] = 0x00000000 -> v2[i] = 0
-        // A QUESTO PUNTO:
-        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-        // v1[i] = U = vec[k]
-        // v4[i] = add_mod(u, v, mod); 
-        // v2[i] = neg_mod(v, mod)
+        "vse32.v v4, 0(%[vec_low_ptr])\n"
+        "vse32.v v5, 0(%[vec_high_ptr])\n"
 
-        // 2) ADD_MOD:
-        // 2.1) ADD_NOCARRY_UINT32:
-        "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
-        // 2.2) SHIFT_RESULT:
-        "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
-                                                // v0[i] = 0                             se v5[i] <= q-1                                      
-        "vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
-                                                // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
-        "vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
-                                                // v6[i] = q & v1 = q & 0x00000000 = 0                                  
-        "vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
-                                                // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
-        // A QUESTO PUNTO:
-        // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
-        // v1[i] = U               = vec[k]
-        // v4[i] = vec[k]          = add_mod(u, v, mod); 
-        // v2[i] = neg_mod(v, mod)
-        // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"
+        "slli t1, t0, 2\n"
+        "add %[v_ptr], %[v_ptr], t1\n"
+        "add %[vec_low_ptr], %[vec_low_ptr], t1\n"
+        "add %[vec_high_ptr], %[vec_high_ptr], t1\n"
 
+        "j 1b\n"
+        "2:\n"
 
-        // STORE:
-        "vse32.v v4, 0(%[vec_low_ptr])\n"     
-        "vse32.v v5, 0(%[vec_high_ptr])\n"     
-
-        // AGGIORNAMENTO PUNTATORI:
-        "sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
-        "slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
-        "add %[v_ptr], %[v_ptr], t1\n"                  // v       = v       + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-        "add %[vec_low_ptr], %[vec_low_ptr], t1\n"      // input_0 = input_0 + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-        "add %[vec_high_ptr], %[vec_high_ptr], t1\n"    // input_1 = input_1 + vl              =  input_1 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-
-        // LOOP:
-        "j 1b\n"                                    // salta alla label "1" (b = backward)
-        "2:\n"                                      // etichetta (label) di fine loop
-        
-        : [n_rimanenti] "+r"(n_rimanenti), [v_ptr] "+r" (v_ptr), [vec_low_ptr] "+r"(vec_low_ptr), [vec_high_ptr] "+r"(vec_high_ptr)                                                    // list output operands 
-        : [q] "r" (q), [q_meno1] "r" (q_meno1)
-        : "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "memory"
+        : [n_rimanenti] "+r"(n_rimanenti),
+          [v_ptr] "+r"(v_ptr),
+          [vec_low_ptr] "+r"(vec_low_ptr),
+          [vec_high_ptr] "+r"(vec_high_ptr)
+        : [q] "r"(q),
+          [q_meno1] "r"(q_meno1)
+        : "t0", "t1",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+          "memory"
     );
-    return;
+    
+    
+    
+     
+    /* VERSIONE LENTA: risultato della mul_mod viene salvato direttamente in VRF (con operaz scalari) 
+    int n_rimanenti = tt;
+
+    uint32_t *restrict vec_low_ptr  = &vec[kstart];
+    uint32_t *restrict vec_high_ptr = &vec[kstart + tt];
+
+    volatile uint32_t *restrict vrf_v3 = VRF_REG_ADDR(3);
+
+    while (n_rimanenti > 0) {
+
+        int vl = n_rimanenti;
+
+        if (vl > CVE2_VRF_VLMAX_WORDS) {
+            vl = CVE2_VRF_VLMAX_WORDS;
+        }
+
+        
+         // Calcolo scalare:
+         //
+         // v3[k] = mul_mod(vec_high_ptr[k], ntt_root, mod)
+         //
+         // Però il risultato NON viene salvato in RAM dentro vec_high_ptr.
+         // Viene scritto direttamente nella VRF, registro vettoriale v3.
+         //
+        for (int k = 0; k < vl; k++) {
+            vrf_v3[k] = mul_mod(vec_high_ptr[k], ntt_root, mod);
+        }
+
+        asm volatile(
+            "vsetvli t0, %[vl], e32, m1\n"
+
+            //
+             // Carico solo u dalla RAM.
+             //
+             // v1 = u
+             // v3 = v * ntt_root mod q
+             //
+             // v3 è già stato scritto nella VRF dal for scalare sopra.
+             //
+            "vle32.v v1, 0(%[vec_low_ptr])\n"
+
+            // add_mod: vec_low = u + v mod q
+            "vadd.vv v4, v1, v3\n"
+            "vmsgtu.vx v0, v4, %[q_meno1]\n"
+            "vsub.vx v2, v0, x0\n"
+            "vand.vx v2, v2, %[q]\n"
+            "vsub.vv v4, v2, v4\n"
+
+            // neg_mod(v)
+            "vmsgtu.vx v0, v3, x0\n"
+            "vsub.vx v2, v0, x0\n"
+            "vsub.vx v5, v3, %[q]\n"
+            "vand.vv v2, v2, v5\n"
+
+            // sub_mod: vec_high = u - v mod q
+            "vadd.vv v5, v1, v2\n"
+            "vmsgtu.vx v0, v5, %[q_meno1]\n"
+            "vsub.vx v6, v0, x0\n"
+            "vand.vx v6, v6, %[q]\n"
+            "vsub.vv v5, v6, v5\n"
+
+            // Store finale nella posizione corretta di vec
+            "vse32.v v4, 0(%[vec_low_ptr])\n"
+            "vse32.v v5, 0(%[vec_high_ptr])\n"
+
+            :
+            : [vl] "r"(vl),
+              [vec_low_ptr] "r"(vec_low_ptr),
+              [vec_high_ptr] "r"(vec_high_ptr),
+              [q] "r"(q),
+              [q_meno1] "r"(q_meno1)
+            : "t0",
+              "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+              "memory"
+        );
+
+        n_rimanenti -= vl;
+        vec_low_ptr  += vl;
+        vec_high_ptr += vl;
+    }
+    */
+    
+    
 }
 
 
 
-
+// INUTILE: perchè fa la stessa cosa di cve2_kernel_start
 CVE2_NOINLINE void cve2_kernel_middle_1(Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t ntt_root, uint32_t *restrict vec, int tt, int kstart){
     //uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
     //uint32_t q_meno1       = q-1;
@@ -929,7 +1034,251 @@ CVE2_NOINLINE void cve2_kernel_middle_1(Modulus *restrict mod, uint32_t q, uint3
 
 
 
+CVE2_NOINLINE void cve2_kernel_middle_2_vrf(int vl, uint32_t q, uint32_t q_meno1, uint32_t *restrict vec, int j_start, int tt){
+    // VERSIONE ORIGINALE: v4 e v4 vengono salvati in RAM con vse32.v e poi gatherati da RAM vs RAM con istruzioni scalari
+    volatile uint32_t *restrict vrf_u = VRF_REG_ADDR(1);
+    volatile uint32_t *restrict vrf_v = VRF_REG_ADDR(3);
 
+    //
+     // vrf_u = U
+     // vrf_v = V già moltiplicato:
+     //
+     //     V = mul_mod(vec[k + tt], root, mod)
+     //
+     // Dopo questa asm:
+     //
+     //     vrf_u = add_mod(U, V)
+     //     vrf_v = sub_mod(U, V)
+     //
+
+    asm volatile(
+        "vsetvli t0, %[vl], e32, m1\n"
+
+        // COMMENTANDO LE DUE LOAD OTTENGO: 478011 cycles
+        //"vle32.v v1, 0(%[vrf_u])\n"            // COMMENTA PERCHE GATHER_LOAD_VRF CARICA GIA' "u" GATHERATO IN VRF IN v1
+        //"vle32.v v3, 0(%[vrf_v])\n"            // COMMENTA PERCHE GATHER_LOAD_VRF CARICA GIA' "v" GATHERATO IN VRF IN v3
+
+        // add_mod(U, V)
+        "vadd.vv v4, v1, v3\n"
+
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"
+        "vsub.vx v2, v0, x0\n"
+        "vand.vx v2, v2, %[q]\n"
+        "vsub.vv v4, v2, v4\n"
+
+        // neg_mod(V)
+        "vmsgtu.vx v0, v3, x0\n"
+        "vsub.vx v2, v0, x0\n"
+        "vsub.vx v5, v3, %[q]\n"
+        "vand.vv v2, v2, v5\n"
+
+        // sub_mod(U, V)
+        "vadd.vv v5, v1, v2\n"
+
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"
+        "vsub.vx v6, v0, x0\n"
+        "vand.vx v6, v6, %[q]\n"
+        "vsub.vv v5, v6, v5\n"
+
+        //
+         // Store dei risultati direttamente nei due VRF originali.
+         // Così evito VRF_REG_ADDR(4) e VRF_REG_ADDR(5).
+         //
+        "vse32.v v4, 0(%[vrf_u])\n"
+        "vse32.v v5, 0(%[vrf_v])\n"
+
+        :
+        : [vl] "r"(vl),
+          [q] "r"(q),
+          [q_meno1] "r"(q_meno1),
+          [vrf_u] "r"(vrf_u),
+          [vrf_v] "r"(vrf_v)
+        : "t0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+          "memory"
+    );
+
+     //
+     // Scatter store ottimizzata:
+     //
+     // Non uso scatter vettoriale, che non hai.
+     // Però per ogni gruppo copio blocchi contigui con vle32/vse32.
+     //
+     // Quindi:
+     //
+     // VRF compatto:
+     //   add add add add | add add add add | ...
+     //   sub sub sub sub | sub sub sub sub | ...
+     //
+     // vec:
+     //   add add add add | sub sub sub sub | add add add add | sub sub sub sub | ...
+     //
+
+    int groups_now = vl / tt;
+
+    volatile uint32_t *restrict src_u = vrf_u;
+    volatile uint32_t *restrict src_v = vrf_v;
+
+    uint32_t *restrict dst_u = &vec[j_start * 2 * tt];
+    uint32_t *restrict dst_v = dst_u + tt;
+
+    uint32_t src_step_byte = (uint32_t)(tt * 4);
+    uint32_t dst_step_byte = (uint32_t)(2 * tt * 4);
+
+    asm volatile(
+        "vsetvli t0, %[tt], e32, m1\n"
+
+        "1:\n"
+        "blez %[groups_now], 2f\n"
+
+        // load contigua dal VRF
+        "vle32.v v4, 0(%[src_u])\n"
+        "vle32.v v5, 0(%[src_v])\n"
+
+        // store contigua dentro vec
+        "vse32.v v4, 0(%[dst_u])\n"
+        "vse32.v v5, 0(%[dst_v])\n"
+
+        // src_u/src_v avanzano di tt elementi
+        "add %[src_u], %[src_u], %[src_step_byte]\n"
+        "add %[src_v], %[src_v], %[src_step_byte]\n"
+        // dst_u/dst_v avanzano al prossimo gruppo
+        "add %[dst_u], %[dst_u], %[dst_step_byte]\n"
+        "add %[dst_v], %[dst_v], %[dst_step_byte]\n"
+
+        "addi %[groups_now], %[groups_now], -1\n"
+
+        "j 1b\n"
+
+        "2:\n"
+
+        : [groups_now] "+r"(groups_now),
+          [src_u] "+r"(src_u),
+          [src_v] "+r"(src_v),
+          [dst_u] "+r"(dst_u),
+          [dst_v] "+r"(dst_v)
+        : [tt] "r"(tt),
+          [src_step_byte] "r"(src_step_byte),
+          [dst_step_byte] "r"(dst_step_byte)
+        : "t0", "v4", "v5", "memory"
+    );
+
+    /* VERSIONE LENTA: v4 e v5 vengono salvati direttamente in RAM ma questo richiede una lw e sw scalari quindi è lenta (479064 cycles)
+    volatile uint32_t *restrict vrf_add = VRF_REG_ADDR(4); // v4
+    volatile uint32_t *restrict vrf_sub = VRF_REG_ADDR(5); // v5
+
+    int groups_now = vl / tt;
+
+    uint32_t *restrict dst_u = &vec[j_start * 2 * tt];
+    uint32_t *restrict dst_v = dst_u + tt;
+
+    uint32_t dst_step_byte = (uint32_t)(2 * tt * 4);
+
+    asm volatile(
+        "vsetvli t0, %[vl], e32, m1\n"
+
+        //
+         // Assumo:
+         //   v1 = U
+         //   v3 = V già moltiplicato
+         //
+
+        // add_mod(U, V)
+        "vadd.vv v4, v1, v3\n"
+
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"
+        "vsub.vx v2, v0, x0\n"
+        "vand.vx v2, v2, %[q]\n"
+        "vsub.vv v4, v2, v4\n"
+
+        // neg_mod(V)
+        "vmsgtu.vx v0, v3, x0\n"
+        "vsub.vx v2, v0, x0\n"
+        "vsub.vx v5, v3, %[q]\n"
+        "vand.vv v2, v2, v5\n"
+
+        // sub_mod(U, V)
+        "vadd.vv v5, v1, v2\n"
+
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"
+        "vsub.vx v6, v0, x0\n"
+        "vand.vx v6, v6, %[q]\n"
+        "vsub.vv v5, v6, v5\n"
+
+        //
+         // Ora:
+         //   VRF_REG_ADDR(4) contiene v4 = add_mod(U,V)
+         //   VRF_REG_ADDR(5) contiene v5 = sub_mod(U,V)
+         //
+         // Faccio store scalare gatherata:
+         //
+         //   src_add -> VRF v4
+         //   src_sub -> VRF v5
+         //
+         //   dst_u -> vec blocco U
+         //   dst_v -> vec blocco V
+         //
+
+        "mv t1, %[src_add]\n"
+        "mv t2, %[src_sub]\n"
+
+        "1:\n"
+        "blez %[groups_now], 3f\n"
+
+        "mv t3, %[tt]\n"
+        "mv t4, %[dst_u]\n"
+        "mv t5, %[dst_v]\n"
+
+        "2:\n"
+        "blez t3, 4f\n"
+
+        // carico add da VRF v4 e salvo in vec
+        "lw t6, 0(t1)\n"
+        "sw t6, 0(t4)\n"
+        
+
+        // carico sub da VRF v5 e salvo in vec
+        "lw t6, 0(t2)\n"
+        "sw t6, 0(t5)\n"
+
+        "addi t1, t1, 4\n"
+        "addi t2, t2, 4\n"
+
+        "addi t4, t4, 4\n"
+        "addi t5, t5, 4\n"
+
+        "addi t3, t3, -1\n"
+        "j 2b\n"
+
+        "4:\n"
+        "add %[dst_u], %[dst_u], %[dst_step_byte]\n"
+        "add %[dst_v], %[dst_v], %[dst_step_byte]\n"
+
+        "addi %[groups_now], %[groups_now], -1\n"
+        "j 1b\n"
+
+        "3:\n"
+
+        : [groups_now] "+r"(groups_now),
+          [dst_u] "+r"(dst_u),
+          [dst_v] "+r"(dst_v)
+        : [vl] "r"(vl),
+          [tt] "r"(tt),
+          [q] "r"(q),
+          [q_meno1] "r"(q_meno1),
+          [src_add] "r"(vrf_add),
+          [src_sub] "r"(vrf_sub),
+          [dst_step_byte] "r"(dst_step_byte)
+        : "t0",
+          "t1", "t2", "t3", "t4", "t5", "t6",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+          "memory"
+    );
+    */
+}
+
+
+// LENTO
 CVE2_NOINLINE void cve2_kernel_middle_2(int n_rimanenti, Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t *restrict ntt_root_gathered, uint32_t *restrict u_gathered, uint32_t *restrict v_gathered){
     //uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
     //uint32_t q_meno1       = q-1;
@@ -957,6 +1306,7 @@ CVE2_NOINLINE void cve2_kernel_middle_2(int n_rimanenti, Modulus *restrict mod, 
 
         // SET VL:
         "vsetvli t0, %[n_rimanenti], e32, m1\n"
+        
         
         // LOAD:
         "vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
@@ -1043,6 +1393,205 @@ CVE2_NOINLINE void cve2_kernel_middle_2(int n_rimanenti, Modulus *restrict mod, 
     return;
 }
 
+                        
+CVE2_NOINLINE void cve2_kernel_end(int n_half, Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t *restrict ntt_root_gathered, uint32_t *restrict vec, uint32_t *restrict u_gathered, uint32_t *restrict v_gathered){
+    // VERSIONE NUOVA: risultato della mul_mod viene salvato direttamente in VRF (con operaz scalari) ed è più veloce: 477586 cycles
+    uint32_t *restrict vec_even_ptr = &vec[0];
+
+    uint32_t *restrict u_ptr = &u_gathered[0];
+    uint32_t *restrict v_ptr = &v_gathered[0];
+
+    const uint32_t *restrict s_ptr = ntt_root_gathered;
+
+    volatile uint32_t *restrict vrf_v3 = VRF_REG_ADDR(3);
+
+    uint32_t stride_byte = 8;
+
+    int done = 0;
+
+    while (done < n_half) {
+
+        int vl = n_half - done;
+        if (vl > CVE2_VRF_VLMAX_WORDS) {
+            vl = CVE2_VRF_VLMAX_WORDS;
+        }
+
+        //
+         // Scrivo direttamente nel VRF fisico di v3:
+         //
+         // v3[k] = mul_mod(vec[2*(done+k)+1], root[done+k])
+         //
+        for (int k = 0; k < vl; k++) {
+            vrf_v3[k] = mul_mod(vec[2 * (done + k) + 1],
+                                s_ptr[done + k],
+                                mod);
+        }
+
+        asm volatile(
+            // SET VL = vl
+            "vsetvli t0, %[vl], e32, m1\n"
+
+            // LOAD STRIDED DI U DA vec: vec[0], vec[2], vec[4], ...
+            "vlse32.v v1, 0(%[vec_even_ptr]), %[stride_byte]\n"
+
+            /*
+             * ATTENZIONE:
+             * NON faccio più:
+             *
+             *   vle32.v v3, 0(%[v_ptr])
+             *
+             * perché v3 è già stato scritto direttamente nel VRF.
+             */
+
+            // ADD_MOD: u_gathered = U + V mod q
+            "vadd.vv v4, v1, v3\n"
+
+            "vmsgtu.vx v0, v4, %[q_meno1]\n"
+            "vsub.vx v2, v0, x0\n"
+            "vand.vx v2, v2, %[q]\n"
+            "vsub.vv v4, v2, v4\n"
+
+            // SUB_MOD: v_gathered = U - V mod q
+
+            // NEG_MOD(V)
+            "vmsgtu.vx v0, v3, x0\n"
+            "vsub.vx v2, v0, x0\n"
+            "vsub.vx v5, v3, %[q]\n"
+            "vand.vv v2, v2, v5\n"
+
+            // ADD_MOD(U, neg_mod(V))
+            "vadd.vv v5, v1, v2\n"
+
+            "vmsgtu.vx v0, v5, %[q_meno1]\n"
+            "vsub.vx v6, v0, x0\n"
+            "vand.vx v6, v6, %[q]\n"
+            "vsub.vv v5, v6, v5\n"
+
+            // STORE CONSECUTIVA DEI RISULTATI
+            "vse32.v v4, 0(%[u_ptr])\n"
+            "vse32.v v5, 0(%[v_ptr])\n"
+
+            :
+            : [vl] "r"(vl),
+              [vec_even_ptr] "r"(vec_even_ptr),
+              [u_ptr] "r"(u_ptr),
+              [v_ptr] "r"(v_ptr),
+              [q] "r"(q),
+              [q_meno1] "r"(q_meno1),
+              [stride_byte] "r"(stride_byte)
+            : "t0",
+              "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+              "memory"
+        );
+
+        done += vl;
+
+        vec_even_ptr += 2 * vl;
+        u_ptr += vl;
+        v_ptr += vl;
+    }
+
+    return;
+
+    /* VERSIONE ORIGINALE: risultato della mul_mod viene salvato in RAM (più lento: 478011 cycles)
+    uint32_t *restrict vec_even_ptr = &vec[0];   // vec[0], vec[2], vec[4], ...
+    uint32_t *restrict vec_odd_ptr  = &vec[1];   // vec[1], vec[3], vec[5], ...
+
+    uint32_t *restrict u_ptr = &u_gathered[0];
+    uint32_t *restrict v_ptr = &v_gathered[0];
+
+    const uint32_t *restrict s_ptr = ntt_root_gathered;
+
+    //
+     // Ultimo round: tt = 1
+     //
+     // U = vec[2*k]
+     // V = vec[2*k + 1]
+     // s = ntt_roots[n/2 + k]
+     //
+     // mul_mod resta scalare.
+     // Salvo il risultato della moltiplicazione in v_gathered[k],
+     // così non modifico vec prima della scatter_store.
+     //
+    for (int k = 0; k < n_half; k++) {
+        v_gathered[k] = mul_mod(vec[2*k + 1], s_ptr[k], mod);
+    }
+
+    int n_rimanenti = n_half;
+    uint32_t stride_byte = 8;
+
+    asm volatile(
+        "1:\n"
+        "blez %[n_rimanenti], 2f\n"
+
+        // SET VL
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+        // LOAD STRIDED DI U DA vec
+        "vlse32.v v1, 0(%[vec_even_ptr]), %[stride_byte]\n"
+
+        // LOAD CONSECUTIVA DI V GIA' MOLTIPLICATO
+        "vle32.v v3, 0(%[v_ptr])\n"
+
+        // ADD_MOD: u_gathered[k] = add_mod(U, V, mod)
+        "vadd.vv v4, v1, v3\n"
+
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"
+        "vsub.vx v2, v0, x0\n"
+        "vand.vx v2, v2, %[q]\n"
+        "vsub.vv v4, v2, v4\n"
+
+        // SUB_MOD: v_gathered[k] = sub_mod(U, V, mod)
+
+        // NEG_MOD(V)
+        "vmsgtu.vx v0, v3, x0\n"
+        "vsub.vx v2, v0, x0\n"
+        "vsub.vx v5, v3, %[q]\n"
+        "vand.vv v2, v2, v5\n"
+
+        // ADD_MOD(U, neg_mod(V))
+        "vadd.vv v5, v1, v2\n"
+
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"
+        "vsub.vx v6, v0, x0\n"
+        "vand.vx v6, v6, %[q]\n"
+        "vsub.vv v5, v6, v5\n"
+
+        // STORE CONSECUTIVA IN u_gathered / v_gathered
+        "vse32.v v4, 0(%[u_ptr])\n"
+        "vse32.v v5, 0(%[v_ptr])\n"
+
+        // UPDATE
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"
+
+        // vec_even_ptr avanza di vl * 8 byte
+        "mul t1, t0, %[stride_byte]\n"
+        "add %[vec_even_ptr], %[vec_even_ptr], t1\n"
+
+        // u_ptr e v_ptr avanzano di vl * 4 byte
+        "slli t1, t0, 2\n"
+        "add %[u_ptr], %[u_ptr], t1\n"
+        "add %[v_ptr], %[v_ptr], t1\n"
+
+        "j 1b\n"
+
+        "2:\n"
+
+        : [n_rimanenti] "+r"(n_rimanenti),
+          [vec_even_ptr] "+r"(vec_even_ptr),
+          [u_ptr] "+r"(u_ptr),
+          [v_ptr] "+r"(v_ptr)
+        : [q] "r"(q),
+          [q_meno1] "r"(q_meno1),
+          [stride_byte] "r"(stride_byte)
+        : "t0", "t1",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+          "memory"
+    );
+
+    return;
+    */
+}
 
 
 
@@ -1059,6 +1608,15 @@ void cve2_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t 
 
     for (int i = 0; i < logn; i++, h *=2, tt /= 2)  // rounds
     {
+        // FUNZIONA: più veloce e più pulito perchè uso una sola funzione (514087 cycles)
+        if (i <= SOGLIA) {
+            for (int j = 0, kstart = 0; j < h; j++, kstart += 2 * tt){
+                uint32_t ntt_root = ntt_roots[h + j];
+                cve2_kernel_start(mod, q, q_meno1, ntt_root, vec, tt, kstart);
+            }
+        }
+
+        /* FUNZIONA: versione originale con 2 funzioni inutili (515095 cycles -> 480091 con soglia 7)
         // fondere caso i=0 e i=1,2,3 usando un'unica funzione
         if (i == 0){
             uint32_t ntt_root = ntt_roots[h];
@@ -1068,24 +1626,53 @@ void cve2_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t 
             for (int j = 0, kstart = 0; j < h; j++, kstart += 2 * tt)  // groups
             {
                 uint32_t ntt_root = ntt_roots[h+j];
-                // cve2_kernel_middle_1(Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t ntt_root, uint32_t *restrict vec, uint32_t *restrict v, int tt, int kstart){
                 cve2_kernel_middle_1(mod, q, q_meno1, ntt_root, vec, tt, kstart);
             }
         }
-        else if (i > 3 && i < logn-1){
+        */
+
+        else if (i > SOGLIA && i < logn-1){
+            
+            // FUNZIONA: più veloce (515095 cycles)
+            // - FACCIO GATHER LOAD DA RAM vs VRF
+            // - APPLICO kernel_middle_2 (già load in VRF, lavoro, store in VRF)
+            // - FACCIO SCATTER STORE DA VRF vs RAM 
+            int groups_per_vreg = 128 / tt;
+            if (groups_per_vreg < 1) {
+                groups_per_vreg = 1;
+            }
+            for (int j_start = 0; j_start < h; j_start += groups_per_vreg) {
+
+                int vl = cve2_gather_load_vrf(vec, ntt_roots, j_start, tt, h, mod, 1, 3);
+                cve2_kernel_middle_2_vrf(vl, q, q_meno1, vec, j_start, tt);
+            }
+            
+                    
+
+            /*
+            // FUNZIONA: versione originale (538431 cycles)
+            // - FACCIO GATHER LOAD DA RAM vs RAM
+            // - APPLICO kernel_middle_2 (load da RAM vs VRF, lavoro, store in VRF)
+            // - FACCIO SCATTER STORE DA VRF vs RAM
             cve2_gather_load(vec, u_gathered, v_gathered, ntt_roots, ntt_roots_gathered, tt, h);
-            //cve2_kernel_middle_2(parms, ntt_roots_gathered, v, u_gathered, v_gathered);
             cve2_kernel_middle_2(n_half, mod, q, q_meno1, ntt_roots_gathered, u_gathered, v_gathered);
             cve2_scatter_store(vec, u_gathered, v_gathered, h, tt);
+            */
         }
+
         else{
-            
+            // FUNZIONA: più veloce 538431 cycles
+            cve2_kernel_end(n_half, mod, q, q_meno1, &ntt_roots[n/2], vec, u_gathered, v_gathered);
+            cve2_scatter_store(vec, u_gathered, v_gathered, h, tt);
+
+            /* FUNZIONA: versione originale (542166 cycles)
             cve2_strided_load(vec, u_gathered, v_gathered, tt, n);
             // QUI POSSO PASSARE NTT_ROOTS PERCHE' SONO CONSECUTIVE
             //cve2_kernel_middle_2(parms, &ntt_roots[n/2], v, u_gathered, v_gathered);
             cve2_kernel_middle_2(n_half, mod, q, q_meno1, &ntt_roots[n/2], u_gathered, v_gathered);
             cve2_scatter_store(vec, u_gathered, v_gathered, h, tt);
-            
+            */
+
             /*
             // FUNZIONA: versione alternativa
             cve2_gather_load(vec, u_gathered, v_gathered, ntt_roots, ntt_roots_gathered, n_groups, tt, h);
@@ -1097,237 +1684,308 @@ void cve2_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t 
 }
 
 
-/*
-void cve2_ntt_ct_hybrid(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v)
+
+
+////////////////////
+//    FULL VRF    //
+////////////////////
+CVE2_NOINLINE void cve2_copy_vrf_to_ram(uint32_t *restrict dst_ram, const uint32_t *restrict src_vrf, int n)
 {
-    int n                  = parms->coeff_count;               // n_rimanenti = n = coeff_count  
-    int logn               = parms->logn;                      // logn        = log2(n)
-    uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
-    uint32_t q_meno1       = q-1;
-    int h = 1;
+    int n_rimanenti = n;
+
+    asm volatile(
+        "1:\n"
+        "blez %[n_rimanenti], 2f\n"
+
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+        "vle32.v v7, 0(%[src_vrf])\n"
+        "vse32.v v7, 0(%[dst_ram])\n"
+
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"
+
+        "slli t1, t0, 2\n"
+        "add %[src_vrf], %[src_vrf], t1\n"
+        "add %[dst_ram], %[dst_ram], t1\n"
+
+        "j 1b\n"
+        "2:\n"
+
+        : [n_rimanenti] "+r"(n_rimanenti),
+          [src_vrf] "+r"(src_vrf),
+          [dst_ram] "+r"(dst_ram)
+        :
+        : "t0", "t1", "v7", "memory"
+    );
+}
+
+CVE2_NOINLINE void cve2_copy_ram_to_vrf(uint32_t *restrict dst_vrf, const uint32_t *restrict src_ram, int n)
+{
+    int n_rimanenti = n;
+
+    asm volatile(
+        "1:\n"
+        "blez %[n_rimanenti], 2f\n"
+
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+        "vle32.v v7, 0(%[src_ram])\n"
+        "vse32.v v7, 0(%[dst_vrf])\n"
+
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"
+
+        "slli t1, t0, 2\n"
+        "add %[src_ram], %[src_ram], t1\n"
+        "add %[dst_vrf], %[dst_vrf], t1\n"
+
+        "j 1b\n"
+        "2:\n"
+
+        : [n_rimanenti] "+r"(n_rimanenti),
+          [src_ram] "+r"(src_ram),
+          [dst_vrf] "+r"(dst_vrf)
+        :
+        : "t0", "t1", "v7", "memory"
+    );
+}
+
+CVE2_NOINLINE void cve2_ntt_full_vrf_only(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec)
+{
+    int n    = parms->coeff_count;
+    int logn = parms->logn;
+
+    Modulus *restrict mod = parms->curr_modulus;
+
+    uint32_t q       = mod->value;
+    uint32_t q_meno1 = q - 1;
+
+    uint32_t *restrict vec_vrf =
+        (uint32_t *)VRF_REG_ADDR(CVE2_VRF_BASE_REG);
+
+    cve2_copy_ram_to_vrf(vec_vrf, vec, n);
+
+    int h  = 1;
     int tt = n / 2;
-    int n_rimanenti;                            // n_rimanenti = n
-    Modulus *mod = parms->curr_modulus;         // struct Modulus che contiene il valore del modulo e i costanti per la barrett reduction
-    int n_group;
-    int VLAMX = VLEN/32;
 
-    for (size_t i = 0; i < logn; i++, h *= 2, tt /= 2)  // rounds
-    {    
-        if (tt < THRESHOLD) {
-            for (size_t j = 0, kstart = 0; j < h; j++, kstart += 2 * tt)  // groups
-            {
-                n_rimanenti = tt;
-                uint32_t s = ntt_roots[h + j]; 
-                uint32_t *vec_low_ptr  = &vec[kstart];
-                uint32_t *vec_high_ptr = &vec[kstart + tt];
-                uint32_t *v_ptr = &v[0];    // reset v_ptr
-                
+    for (int i = 0; i < logn; i++, h *= 2, tt /= 2) {
 
-                for (size_t k = 0; k < tt; k++)  
-                {
-                    v[k] = mul_mod(vec_high_ptr[k], s, mod);
-                }
+        for (int j = 0, kstart = 0; j < h; j++, kstart += 2 * tt) {
 
-                // ALGORITHM FOR + BUTTERFLY SENZA MUL_MOD:
-                asm volatile(                               // volatile dice al compilatore di non ottimizzare perchè lavoriamo sui registri  
-                    "1:\n"                                  // etichetta (label) di inizio loop
-                    "blez %[n_rimanenti], 2f\n"             // se n_rimanenti  > 0  continua 
-                                                            // se n_rimanenti <= 0  salta alla label "2" (f=forward) 
+            uint32_t ntt_root = ntt_roots[h + j];
 
-                    // SET VL:
-                    "vsetvli t0, %[n_rimanenti], e32, m1\n"
-                    
-                    // LOAD:
-                    "vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
-                    "vle32.v v3, 0(%[v_ptr])\n"             // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-
-                    // A QUESTO PUNTO:
-                    // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U = vec[k]
-
-                    // ADD_MOD      vec[k] = add_mod(u, v, mod);       
-                    // 1) ADD_NOCARRY_UINT32:
-                    "vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
-                    // 2) SHIFT_RESULT:
-                    "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
-                                                            // v0[i] = 0                             se v4[i] <= q-1                                      
-                    "vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
-                                                            // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
-                    "vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
-                                                            // v2[i] = q & v1 = q & 0x00000000 = 0                                  
-                    "vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
-                                                            // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
-                    
-                    // A QUESTO PUNTO:
-                    // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U = vec[k]
-                    // v4[i] = add_mod(u, v, mod);    
-
-
-
-                    // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
-                    // 1) NEG_MOD:
-                    "vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
-                                                // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
-                    "vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
-                                                // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
-                    "vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
-                    "vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
-                                                // se v2[i] = 0x00000000 -> v2[i] = 0
-                    // A QUESTO PUNTO:
-                    // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U = vec[k]
-                    // v4[i] = add_mod(u, v, mod); 
-                    // v2[i] = neg_mod(v, mod)
-
-                    // 2) ADD_MOD:
-                    // 2.1) ADD_NOCARRY_UINT32:
-                    "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
-                    // 2.2) SHIFT_RESULT:
-                    "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
-                                                            // v0[i] = 0                             se v5[i] <= q-1                                      
-                    "vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
-                                                            // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
-                    "vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
-                                                            // v6[i] = q & v1 = q & 0x00000000 = 0                                  
-                    "vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
-                                                            // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
-                    // A QUESTO PUNTO:
-                    // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U               = vec[k]
-                    // v4[i] = vec[k]          = add_mod(u, v, mod); 
-                    // v2[i] = neg_mod(v, mod)
-                    // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
-
-
-                    // STORE:
-                    "vse32.v v4, 0(%[vec_low_ptr])\n"     
-                    "vse32.v v5, 0(%[vec_high_ptr])\n"     
-
-                    // AGGIORNAMENTO PUNTATORI:
-                    "sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
-                    "slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
-                    "add %[v_ptr], %[v_ptr], t1\n"                  // v       = v       + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-                    "add %[vec_low_ptr], %[vec_low_ptr], t1\n"      // input_0 = input_0 + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-                    "add %[vec_high_ptr], %[vec_high_ptr], t1\n"    // input_1 = input_1 + vl              =  input_1 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-
-                    // LOOP:
-                    "j 1b\n"                                    // salta alla label "1" (b = backward)
-                    "2:\n"                                      // etichetta (label) di fine loop
-                    
-                    : [n_rimanenti] "+r"(n_rimanenti), [v_ptr] "+r" (v_ptr), [vec_low_ptr] "+r"(vec_low_ptr), [vec_high_ptr] "+r"(vec_high_ptr)                                                    // list output operands 
-                    : [q] "r" (q), [q_meno1] "r" (q_meno1)
-                    : "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "memory"
-                );
-            }
-        }
-        else {
-            n_group = h*tt/VLAMX;
-            for (int j=0; j < n_group; j++){
-                uint32_t *vec_low_ptr  = &vec[j*n_group];
-                uint32_t *vec_high_ptr = &vec[j*n_group + tt];
-                uint32_t *v_ptr = &v[0];    // reset v_ptr
-                uint32_t s = ntt_roots[h + j]; 
-
-                for (size_t k = 0; k < VLAMX; k++)  
-                {
-                    v[k] = mul_mod(vec_high_ptr[k], s, mod);
-                }
-
-                // ALGORITHM FOR + BUTTERFLY SENZA MUL_MOD:
-                asm volatile(                               // volatile dice al compilatore di non ottimizzare perchè lavoriamo sui registri  
-                    //"1:\n"                                  // etichetta (label) di inizio loop
-                    //"blez %[n_rimanenti], 2f\n"             // se n_rimanenti  > 0  continua 
-                                                            // se n_rimanenti <= 0  salta alla label "2" (f=forward) 
-
-                    // SET VL:
-                    "vsetvli t0, %[VLAMX], e32, m1\n"
-                    
-                    // LOAD:
-                    "vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
-                    "vle32.v v3, 0(%[v_ptr])\n"             // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-
-                    // A QUESTO PUNTO:
-                    // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U = vec[k]
-
-                    // ADD_MOD      vec[k] = add_mod(u, v, mod);       
-                    // 1) ADD_NOCARRY_UINT32:
-                    "vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
-                    // 2) SHIFT_RESULT:
-                    "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
-                                                            // v0[i] = 0                             se v4[i] <= q-1                                      
-                    "vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
-                                                            // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
-                    "vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
-                                                            // v2[i] = q & v1 = q & 0x00000000 = 0                                  
-                    "vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
-                                                            // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
-                    
-                    // A QUESTO PUNTO:
-                    // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U = vec[k]
-                    // v4[i] = add_mod(u, v, mod);    
-
-
-
-                    // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
-                    // 1) NEG_MOD:
-                    "vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
-                                                // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
-                    "vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
-                                                // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
-                    "vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
-                    "vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
-                                                // se v2[i] = 0x00000000 -> v2[i] = 0
-                    // A QUESTO PUNTO:
-                    // v3[i] = V = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U = vec[k]
-                    // v4[i] = add_mod(u, v, mod); 
-                    // v2[i] = neg_mod(v, mod)
-
-                    // 2) ADD_MOD:
-                    // 2.1) ADD_NOCARRY_UINT32:
-                    "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
-                    // 2.2) SHIFT_RESULT:
-                    "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
-                                                            // v0[i] = 0                             se v5[i] <= q-1                                      
-                    "vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
-                                                            // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
-                    "vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
-                                                            // v6[i] = q & v1 = q & 0x00000000 = 0                                  
-                    "vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
-                                                            // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
-                    // A QUESTO PUNTO:
-                    // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
-                    // v1[i] = U               = vec[k]
-                    // v4[i] = vec[k]          = add_mod(u, v, mod); 
-                    // v2[i] = neg_mod(v, mod)
-                    // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
-
-
-                    // STORE:
-                    "vse32.v v4, 0(%[vec_low_ptr])\n"     
-                    "vse32.v v5, 0(%[vec_high_ptr])\n"     
-
-                    // AGGIORNAMENTO PUNTATORI:
-                    //"sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
-                    //"slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
-                    //"add %[v_ptr], %[v_ptr], t1\n"                  // v       = v       + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-                    //"add %[vec_low_ptr], %[vec_low_ptr], t1\n"      // input_0 = input_0 + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-                    //"add %[vec_high_ptr], %[vec_high_ptr], t1\n"    // input_1 = input_1 + vl              =  input_1 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
-
-                    // LOOP:
-                    //"j 1b\n"                                    // salta alla label "1" (b = backward)
-                    //"2:\n"                                      // etichetta (label) di fine loop
-                    
-                    : [n_rimanenti] "+r"(n_rimanenti), [v_ptr] "+r" (v_ptr), [vec_low_ptr] "+r"(vec_low_ptr), [vec_high_ptr] "+r"(vec_high_ptr)                                                    // list output operands 
-                    : [VLAMX] "r" (VLAMX), [q] "r" (q), [q_meno1] "r" (q_meno1)
-                    : "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "memory"
-                );
-            }    
+            cve2_kernel_start(
+                mod,
+                q,
+                q_meno1,
+                ntt_root,
+                vec_vrf,
+                tt,
+                kstart
+            );
         }
     }
-    return;   
+    cve2_copy_vrf_to_ram(vec, vec_vrf, n);
 }
-*/
+
+CVE2_NOINLINE int cve2_gather_load_vrf_from_vrf(uint32_t *restrict vec_vrf, const uint32_t *restrict ntt_roots, int j_start, int tt, int h, Modulus *restrict mod, int vreg_u, int vreg_v)
+{
+    volatile uint32_t *restrict vrf_u = VRF_REG_ADDR(vreg_u);
+    volatile uint32_t *restrict vrf_v = VRF_REG_ADDR(vreg_v);
+
+    int groups_per_vreg = 128 / tt;
+    if (groups_per_vreg < 1) {
+        groups_per_vreg = 1;
+    }
+
+    int groups_left = h - j_start;
+
+    int groups_now = groups_per_vreg;
+    if (groups_now > groups_left) {
+        groups_now = groups_left;
+    }
+
+    volatile uint32_t *restrict u_dst = vrf_u;
+    volatile uint32_t *restrict v_dst = vrf_v;
+
+    for (int g = 0; g < groups_now; g++) {
+
+        int j = j_start + g;
+        int kstart = j * 2 * tt;
+
+        uint32_t root = ntt_roots[h + j];
+
+        uint32_t *restrict u_src = &vec_vrf[kstart];
+        uint32_t *restrict v_src = &vec_vrf[kstart + tt];
+
+        for (int z = 0; z < tt; z++) {
+            *u_dst++ = u_src[z];
+            *v_dst++ = mul_mod(v_src[z], root, mod);
+        }
+    }
+
+    asm volatile("" ::: "memory");
+
+    return groups_now * tt;
+}
+
+CVE2_NOINLINE void cve2_kernel_middle_2_vrf_to_vrf(int vl,uint32_t q, uint32_t q_meno1,uint32_t *restrict vec_vrf, int j_start, int tt)
+{
+    volatile uint32_t *restrict vrf_u = VRF_REG_ADDR(1);
+    volatile uint32_t *restrict vrf_v = VRF_REG_ADDR(3);
+
+    asm volatile(
+        "vsetvli t0, %[vl], e32, m1\n"
+
+        "vle32.v v1, 0(%[vrf_u])\n"
+        "vle32.v v3, 0(%[vrf_v])\n"
+
+        "vadd.vv v4, v1, v3\n"
+
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"
+        "vsub.vx v2, v0, x0\n"
+        "vand.vx v2, v2, %[q]\n"
+        "vsub.vv v4, v2, v4\n"
+
+        "vmsgtu.vx v0, v3, x0\n"
+        "vsub.vx v2, v0, x0\n"
+        "vsub.vx v5, v3, %[q]\n"
+        "vand.vv v2, v2, v5\n"
+
+        "vadd.vv v5, v1, v2\n"
+
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"
+        "vsub.vx v6, v0, x0\n"
+        "vand.vx v6, v6, %[q]\n"
+        "vsub.vv v5, v6, v5\n"
+
+        "vse32.v v4, 0(%[vrf_u])\n"
+        "vse32.v v5, 0(%[vrf_v])\n"
+
+        :
+        : [vl] "r"(vl),
+          [q] "r"(q),
+          [q_meno1] "r"(q_meno1),
+          [vrf_u] "r"(vrf_u),
+          [vrf_v] "r"(vrf_v)
+        : "t0",
+          "v0", "v1", "v2", "v3", "v4", "v5", "v6",
+          "memory"
+    );
+
+    int groups_now = vl / tt;
+
+    volatile uint32_t *restrict src_u = vrf_u;
+    volatile uint32_t *restrict src_v = vrf_v;
+
+    uint32_t *restrict dst_u = &vec_vrf[j_start * 2 * tt];
+    uint32_t *restrict dst_v = dst_u + tt;
+
+    uint32_t src_step_byte = (uint32_t)(tt * 4);
+    uint32_t dst_step_byte = (uint32_t)(2 * tt * 4);
+
+    asm volatile(
+        "vsetvli t0, %[tt], e32, m1\n"
+
+        "1:\n"
+        "blez %[groups_now], 2f\n"
+
+        "vle32.v v4, 0(%[src_u])\n"
+        "vle32.v v5, 0(%[src_v])\n"
+
+        "vse32.v v4, 0(%[dst_u])\n"
+        "vse32.v v5, 0(%[dst_v])\n"
+
+        "add %[src_u], %[src_u], %[src_step_byte]\n"
+        "add %[src_v], %[src_v], %[src_step_byte]\n"
+
+        "add %[dst_u], %[dst_u], %[dst_step_byte]\n"
+        "add %[dst_v], %[dst_v], %[dst_step_byte]\n"
+
+        "addi %[groups_now], %[groups_now], -1\n"
+
+        "j 1b\n"
+        "2:\n"
+
+        : [groups_now] "+r"(groups_now),
+        [src_u] "+r"(src_u),
+          [src_v] "+r"(src_v),
+          [dst_u] "+r"(dst_u),
+          [dst_v] "+r"(dst_v)
+        : [tt] "r"(tt),
+          [src_step_byte] "r"(src_step_byte),
+          [dst_step_byte] "r"(dst_step_byte)
+        : "t0", "v4", "v5", "memory"
+    );
+}
+
+
+CVE2_NOINLINE void cve2_ntt_full_vrf(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec)
+{
+    int n    = parms->coeff_count;
+    int logn = parms->logn;
+
+    Modulus *restrict mod = parms->curr_modulus;
+
+    uint32_t q       = mod->value;
+    uint32_t q_meno1 = q - 1;
+
+    uint32_t *restrict vec_vrf =
+        (uint32_t *)VRF_REG_ADDR(CVE2_VRF_BASE_REG);
+
+    cve2_copy_ram_to_vrf(vec_vrf, vec, n);
+
+    int h  = 1;
+    int tt = n / 2;
+
+    for (int i = 0; i < logn; i++, h *= 2, tt /= 2) {
+
+        if (i <= SOGLIA) {
+
+            for (int j = 0, kstart = 0; j < h; j++, kstart += 2 * tt) {
+
+                uint32_t ntt_root = ntt_roots[h + j];
+
+                cve2_kernel_start(
+                    mod,
+                    q,
+                    q_meno1,
+                    ntt_root,
+                    vec_vrf,
+                    tt,
+                    kstart
+                );
+            }
+
+        } else {
+
+            for (int j_start = 0; j_start < h; ) {
+
+                int vl = cve2_gather_load_vrf_from_vrf(
+                    vec_vrf,
+                    ntt_roots,
+                    j_start,
+                    tt,
+                    h,
+                    mod,
+                    1,
+                    3
+                );
+
+                cve2_kernel_middle_2_vrf_to_vrf(
+                    vl,
+                    q,
+                    q_meno1,
+                    vec_vrf,
+                    j_start,
+                    tt
+                );
+
+                int groups_done = vl / tt;
+                j_start += groups_done;
+            }
+        }
+    }
+
+    cve2_copy_vrf_to_ram(vec, vec_vrf, n);
+}
+
