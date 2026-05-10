@@ -65,12 +65,12 @@ module x_heep_system
     input logic [core_v_mini_mcu_pkg::DMA_CH_NUM-1:0] hw_fifo_done_i,
 
     // eXtension interface
-    if_xif.cpu_compressed xif_compressed_if,
-    if_xif.cpu_issue      xif_issue_if,
-    if_xif.cpu_commit     xif_commit_if,
-    if_xif.cpu_mem        xif_mem_if,
-    if_xif.cpu_mem_result xif_mem_result_if,
-    if_xif.cpu_result     xif_result_if,
+    //if_xif.cpu_compressed xif_compressed_if,
+    //if_xif.cpu_issue      xif_issue_if,
+    //if_xif.cpu_commit     xif_commit_if,
+    //if_xif.cpu_mem        xif_mem_if,
+    //if_xif.cpu_mem_result xif_mem_result_if,
+    //if_xif.cpu_result     xif_result_if,
 
     // External SPC interface
     output logic [core_v_mini_mcu_pkg::DMA_CH_NUM-1:0] dma_done_o,
@@ -111,16 +111,26 @@ ${pad.x_heep_system_interface}
 
   logic rst_ngen;
 
-  if_xif #() host_xif ();
+  // Instantiate if_xif with parameters matching cv32e40px_top configuration
+  // Explicitely defined otherwise cv32e40px uses default X_NUM_RS=3 (3 source registers)
+  if_xif #(
+    .X_NUM_RS(3),
+    .X_ID_WIDTH(4),
+    .X_MEM_WIDTH(32),
+    .X_RFR_WIDTH(32),
+    .X_RFW_WIDTH(32),
+    .X_MISA(32'h0),
+    .X_ECS_XS(2'h0)
+  ) host_xif ();
 
-     vproc_xif #(
-        .X_NUM_RS    ( 2    ),
-        .X_ID_WIDTH  ( 4  ),
-        .X_MEM_WIDTH ( 32      ),
-        .X_RFR_WIDTH ( 32 ),
-        .X_RFW_WIDTH ( 32 ),
-        .X_MISA      ( 0      )
-    ) vcore_xif ();
+  vproc_xif #(
+     .X_NUM_RS    ( 3    ),
+     .X_ID_WIDTH  ( 4  ),
+     .X_MEM_WIDTH ( 32      ),
+     .X_RFR_WIDTH ( 32 ),
+     .X_RFW_WIDTH ( 32 ),
+     .X_MISA      ( 0      )
+  ) vcore_xif ();
 
   //input, output pins from core_v_mini_mcu
 % for pad in total_pad_list:
@@ -148,12 +158,12 @@ ${pad.core_v_mini_mcu_bonding}
 % endfor
     .intr_vector_ext_i,
     .intr_ext_peripheral_i,
-    .xif_compressed_if,
-    .xif_issue_if,
-    .xif_commit_if,
-    .xif_mem_if,
-    .xif_mem_result_if,
-    .xif_result_if,
+    .xif_compressed_if(host_xif.cpu_compressed),
+    .xif_issue_if(host_xif.cpu_issue),
+    .xif_commit_if(host_xif.cpu_commit),
+    .xif_mem_if(host_xif.cpu_mem),
+    .xif_mem_result_if(host_xif.cpu_mem_result),
+    .xif_result_if(host_xif.cpu_result),
     .pad_req_o(pad_req),
     .pad_resp_i(pad_resp),
     .ext_xbar_master_req_i,
