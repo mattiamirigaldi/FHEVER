@@ -436,7 +436,7 @@ if(${PROJECT} MATCHES "freertos")
 endif()
 
 # ---> link SEAL‑Embedded  <---
-if(${PROJECT} MATCHES "SEAL_embedded" OR ${PROJECT} MATCHES "vv_ntt_ct")
+if(${PROJECT} MATCHES "SEAL_embedded" OR ${PROJECT} MATCHES "vv_ntt_ct" OR ${PROJECT} MATCHES "vv_ntt_kl")
   target_link_libraries(${MAINFILE}.elf PRIVATE seal_embedded)
 endif()
 

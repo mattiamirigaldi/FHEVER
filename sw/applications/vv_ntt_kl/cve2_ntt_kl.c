@@ -1,479 +1,1823 @@
-// TRADUZIONE IN C DEL CODICE PRESENTE NELLA REPO GITHUB
-
+#include "kernels.h"
+#include "../../SEAL_embedded/lib/parameters.h"     // per Parms
+#include "../../SEAL_embedded/lib/ntt.h"            // per ntt_inpl()
+#include "../../SEAL_embedded/lib/uintmodarith.h"   // per mul_mod()
 #include <stdint.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+#include <stddef.h>
 
-#include "ntt-rvv.h"
+#define VRF_BASE_ADDR   0x00070000u
+#define VLEN_BYTES      512u
+#define VREG_WORDS      128u
 
-uint8_t initialized_mem = 1;
-uint64_t *aux_increment = NULL;
-uint64_t *auxiliary_array = NULL;
+#define VRF_REG_ADDR(vreg) ((volatile uint32_t *)(VRF_BASE_ADDR + ((vreg) * VLEN_BYTES)))
 
-typedef unsigned __int128 uint128_t;
 
-void free_ntts_mem(void)
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+////                                                                                               ////
+////                                   SCALARE SEAL                                                ////
+////                                                                                               ////
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+// SEAL NTT COOLEY TUKEY (golden model):
+__attribute__((noinline)) void profile_SEAL_ntt_inpl(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec)
 {
-    if (!initialized_mem)
-    {
-        free(aux_increment);
-        free(auxiliary_array);
-    }
-    initialized_mem = 1;
+    ntt_inpl(parms, ntt_roots, vec);
+    return;
 }
 
-void ntt_korn_lambiote_vector(
-    const uint32_t p, uint32_t t, uint32_t logt, const uint64_t modulus, uint64_t *element,
-    const uint64_t *rootOfUnityTable, const uint64_t *preconRootOfUnityTable)
+
+
+
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+////                                                                                               ////
+////                                   SCALARE                                                     ////
+////                                                                                               ////
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+static inline uint32_t add_mod_u32(uint32_t a, uint32_t b, uint32_t q)
 {
-    uint8_t element_or_aux = 0;
-    uint32_t stopvalue_sft1 = p >> 1;
-    uint32_t gvl = __builtin_epi_vsetvl(p, __epi_e64, __epi_m1);
-    uint32_t max_gvl = __builtin_epi_vsetvl(p, __epi_e64, __epi_m1);
-    uint64_t *input_stage_array = element;
-    uint64_t *output_stage_array = NULL;
-    uint64_t *swap_pointer_aux = NULL;
+    uint32_t r = a + b;
+    if (r >= q || r < a) {
+        r -= q;
+    }
+    return r;
+}
+static inline uint32_t sub_mod_u32(uint32_t a, uint32_t b, uint32_t q)
+{
+    return (a >= b) ? (a - b) : (a + q - b);
+}
+static inline uint32_t mul_mod_u32(uint32_t a, uint32_t b, uint32_t q)
+{
+    return (uint32_t)(((uint64_t)a * (uint64_t)b) % q);
+}
 
-    uint32_t log_of_gvl = (uint32_t)log2((double)gvl);
 
-    __epi_1xi64 v_coef_mod = __builtin_epi_vmv_v_x_1xi64(modulus, gvl);
-    __epi_1xi64 v_shift_32 = __builtin_epi_vmv_v_x_1xi64(32, gvl);
-    __epi_1xi64 v_32_dimension = __builtin_epi_vmv_v_x_1xi64(4294967295ULL, gvl);
-    __epi_1xi64 v_U;
-    __epi_1xi64 v_V;
+// BUTTERFLY KORN-LAMBIOTTE:
+static inline void butterfly_kl(uint32_t u, uint32_t v, uint32_t w, uint32_t q, uint32_t *r1, uint32_t *r2) {
+    uint32_t t = mul_mod_u32(v, w, q);
+    *r1 = add_mod_u32(u, t, q);
+    *r2 = sub_mod_u32(u, t, q);  
+}
+// BUTTERFLY KORN-LAMBIOTTE CON SOTTOFUNZIONI SEAL:
+static inline void butterfly_kl_seal(uint32_t u, uint32_t v, uint32_t w, const Modulus *q, uint32_t *r1, uint32_t *r2) {
+    uint32_t t = mul_mod(v, w, q);
+    *r1 = add_mod(u, t, q);
+    *r2 = sub_mod(u, t, q);   
+}
+// SWAP X AND Y:
+static inline void swap_ptr_u32(uint32_t **a, uint32_t **b)
+{
+    uint32_t *tmp = *a;
+    *a = *b;
+    *b = tmp;
+}
+// NTT KORN LAMBIOTTE: fedele alla vettoriale
+void ntt_korn_lambiotte(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, uint32_t q) {
+    uint32_t *x = output;
+    uint32_t *y = tmp;
 
-    (void)t;
-    (void)logt;
-    (void)v_shift_32;
-    (void)v_32_dimension;
+    const size_t p = n;
 
-    if (initialized_mem)
-    {
-        initialized_mem = 0;
-        aux_increment = (uint64_t *)malloc(gvl * sizeof(uint64_t));
-        auxiliary_array = (uint64_t *)malloc(p * sizeof(uint64_t));
-        for (uint32_t i = 0; i < gvl; i++)
-        {
-            aux_increment[i] = i;
-        }
+    for (size_t i = 0; i < n; i++) {
+        x[i] = input[i];
     }
 
-    output_stage_array = auxiliary_array;
-    __epi_1xi64 v_index_1 = __builtin_epi_vmv_v_x_1xi64(1, gvl);
-    __epi_1xi64 v_index_original = __builtin_epi_vload_unsigned_1xi64(&aux_increment[0], gvl);
-    __epi_1xi64 v_index_stage_aux = __builtin_epi_vmv_v_x_1xi64(1, gvl);
-    __epi_1xi64 v_m = __builtin_epi_vmv_v_x_1xi64(2, gvl);
+    size_t m = 1;
 
-    uint32_t m = 1;
-
-    __epi_1xi64 v_S = __builtin_epi_vmv_v_x_1xi64(rootOfUnityTable[1], gvl);
-    __epi_1xi64 v_precomp_aux = __builtin_epi_vmv_v_x_1xi64(preconRootOfUnityTable[1], gvl);
-
-    for (uint32_t i = 0; i < p; i += (max_gvl << 1))
+    /*
+     * ============================================================
+     * A) Stage: m = 1
+     * KL_STANDARD_LOOP(x, broadcast(omegaTable[1]))
+     * ============================================================
+     */
     {
-        v_U = __builtin_epi_vload_unsigned_1xi64(&(input_stage_array[(i >> 1)]), max_gvl);
-        v_V = __builtin_epi_vload_unsigned_1xi64(&(input_stage_array[(i >> 1) + stopvalue_sft1]), max_gvl);
+        uint32_t w = omegaTable[1];
 
-        __epi_1xi64 v_q = __builtin_epi_vmulh_1xi64(v_V, v_precomp_aux, max_gvl);
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            for (size_t lane = 0; lane < vector_length; lane++) {
 
-        __epi_1xi64 v_mult = __builtin_epi_vmul_1xi64(v_V, v_S, max_gvl);
-        __epi_1xi64 v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-        v_V = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-        __epi_1xi1 mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_V, max_gvl);
-        v_V = __builtin_epi_vsub_1xi64_mask(v_V, v_V, v_coef_mod, mask, max_gvl);
+                size_t in_u  = (i >> 1) + lane;
+                size_t in_v  = (i >> 1) + lane + (p >> 1);
+                size_t out_r = i + 2 * lane;
 
-        __epi_1xi64 v_result_0 = __builtin_epi_vadd_1xi64(v_U, v_V, max_gvl);
+                if (in_v >= p || out_r + 1 >= p) {
+                    break;
+                }
 
-        mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-        v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
+                uint32_t u = x[in_u];
+                uint32_t v = x[in_v];
 
-        __builtin_epi_vstore_strided_unsigned_1xi64(&(output_stage_array[i]), v_result_0, 16, max_gvl);
+                uint32_t r1, r2;
+                butterfly_kl(u, v, w, q, &r1, &r2);
 
-        __epi_1xi64 v_result_1 = __builtin_epi_vsub_1xi64(v_U, v_V, max_gvl);
-        mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-        v_result_1 = __builtin_epi_vadd_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-        __builtin_epi_vstore_strided_unsigned_1xi64(&(output_stage_array[i + 1]), v_result_1, 16, max_gvl);
-    }
-
-    m <<= 1;
-    element_or_aux ^= 1;
-    __epi_1xi64 v_omega_og = __builtin_epi_vload_unsigned_1xi64(&rootOfUnityTable[0], max_gvl);
-    __epi_1xi64 v_precomp_og = __builtin_epi_vload_unsigned_1xi64(&preconRootOfUnityTable[0], max_gvl);
-
-    swap_pointer_aux = output_stage_array;
-    output_stage_array = input_stage_array;
-    input_stage_array = swap_pointer_aux;
-
-    for (; m < gvl; m <<= 1, element_or_aux ^= 1)
-    {
-        __epi_1xi64 v_index = __builtin_epi_vand_1xi64(v_index_original, v_index_stage_aux, gvl);
-        v_index = __builtin_epi_vadd_1xi64(v_index, v_m, gvl);
-        __epi_1xi64 v_S2 = __builtin_epi_vrgather_1xi64(v_omega_og, v_index, gvl);
-        __epi_1xi64 v_precomp_aux2 = __builtin_epi_vrgather_1xi64(v_precomp_og, v_index, gvl);
-
-        v_index_stage_aux = __builtin_epi_vsll_1xi64(v_index_stage_aux, v_index_1, gvl);
-        v_index_stage_aux = __builtin_epi_vor_1xi64(v_index_stage_aux, v_index_1, gvl);
-        v_m = __builtin_epi_vsll_1xi64(v_m, v_index_1, gvl);
-
-        for (uint32_t i = 0; i < p; i += (max_gvl << 1))
-        {
-            v_U = __builtin_epi_vload_unsigned_1xi64(&(input_stage_array[(i >> 1)]), max_gvl);
-            v_V = __builtin_epi_vload_unsigned_1xi64(&(input_stage_array[(i >> 1) + stopvalue_sft1]), max_gvl);
-
-            __epi_1xi64 v_q = __builtin_epi_vmulh_1xi64(v_V, v_precomp_aux2, max_gvl);
-
-            __epi_1xi64 v_mult = __builtin_epi_vmul_1xi64(v_V, v_S2, max_gvl);
-            __epi_1xi64 v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-            v_V = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-            __epi_1xi1 mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_V, max_gvl);
-            v_V = __builtin_epi_vsub_1xi64_mask(v_V, v_V, v_coef_mod, mask, max_gvl);
-
-            __epi_1xi64 v_result_0 = __builtin_epi_vadd_1xi64(v_U, v_V, max_gvl);
-
-            mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-            v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
-
-            __epi_1xi64 v_result_1 = __builtin_epi_vsub_1xi64(v_U, v_V, max_gvl);
-            mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-            v_result_1 = __builtin_epi_vadd_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-            __builtin_epi_vstore_strided_unsigned_1xi64(&(output_stage_array[i]), v_result_0, 16, max_gvl);
-            __builtin_epi_vstore_strided_unsigned_1xi64(&(output_stage_array[i + 1]), v_result_1, 16, max_gvl);
-        }
-
-        swap_pointer_aux = output_stage_array;
-        output_stage_array = input_stage_array;
-        input_stage_array = swap_pointer_aux;
-    }
-
-    for (; m < p; m <<= 1, element_or_aux ^= 1)
-    {
-        for (uint32_t i = 0; i < (m >> log_of_gvl); i++)
-        {
-            uint64_t index = ((uint64_t)i) << log_of_gvl;
-
-            __epi_1xi64 v_S3 = __builtin_epi_vload_unsigned_1xi64(&rootOfUnityTable[index + m], max_gvl);
-            __epi_1xi64 v_precomp_aux3 = __builtin_epi_vload_unsigned_1xi64(&preconRootOfUnityTable[index + m], max_gvl);
-
-            for (uint32_t j = 0; j < (stopvalue_sft1 / m); j++)
-            {
-                v_U = __builtin_epi_vload_unsigned_1xi64(&(input_stage_array[index + j * m]), max_gvl);
-                v_V = __builtin_epi_vload_unsigned_1xi64(&(input_stage_array[index + j * m + stopvalue_sft1]), max_gvl);
-
-                __epi_1xi64 v_q = __builtin_epi_vmulh_1xi64(v_V, v_precomp_aux3, max_gvl);
-
-                __epi_1xi64 v_mult = __builtin_epi_vmul_1xi64(v_V, v_S3, max_gvl);
-                __epi_1xi64 v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-                v_V = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-                __epi_1xi1 mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_V, max_gvl);
-                v_V = __builtin_epi_vsub_1xi64_mask(v_V, v_V, v_coef_mod, mask, max_gvl);
-
-                __epi_1xi64 v_result_0 = __builtin_epi_vadd_1xi64(v_U, v_V, max_gvl);
-
-                mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-                v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
-
-                __epi_1xi64 v_result_1 = __builtin_epi_vsub_1xi64(v_U, v_V, max_gvl);
-                mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-                v_result_1 = __builtin_epi_vadd_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-                __builtin_epi_vstore_strided_unsigned_1xi64(&(output_stage_array[((index + j * m) << 1)]), v_result_0, 16, max_gvl);
-                __builtin_epi_vstore_strided_unsigned_1xi64(&(output_stage_array[((index + j * m) << 1) + 1]), v_result_1, 16, max_gvl);
+                y[out_r]     = r1;
+                y[out_r + 1] = r2;
             }
         }
 
-        swap_pointer_aux = output_stage_array;
-        output_stage_array = input_stage_array;
-        input_stage_array = swap_pointer_aux;
+        swap_ptr_u32(&x, &y);
+        m <<= 1;
     }
 
-    if (element_or_aux)
-    {
-        for (uint32_t i = 0; i < p; i += max_gvl)
-        {
-            __epi_1xi64 v_auxarr = __builtin_epi_vload_unsigned_1xi64(&(input_stage_array[i]), max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&element[i], v_auxarr, max_gvl);
-        }
-    }
-}
+    /*
+     * ============================================================
+     * B) Stages: 1 < m < vector_length
+     *
+     * while m < vector_length:
+     *     W <- omegaTable[m]
+     *     KL_STANDARD_LOOP(x, W)
+     *     m = 2m
+     * ============================================================
+     */
+    while (m < vector_length && m < p) {
 
-void intt_pease_vector_mulh(
-    const uint32_t p, const uint64_t modulus, uint64_t *element, const uint64_t *rootOfUnityInverseTable,
-    const uint64_t *preconRootOfUnityInverseTable, const uint64_t cycloOrderInv, const uint64_t preconCycloOrderInv)
-{
-    uint8_t element_or_aux = 0;
-    uint32_t stopvalue_sft1 = p >> 1;
-    uint32_t gvl = __builtin_epi_vsetvl(p, __epi_e64, __epi_m1);
-    uint32_t max_gvl = __builtin_epi_vsetvl(p, __epi_e64, __epi_m1);
-    __epi_1xi64 v_coef_mod = __builtin_epi_vmv_v_x_1xi64(modulus, gvl);
-    __epi_1xi64 v_shift_32 = __builtin_epi_vmv_v_x_1xi64(32, gvl);
-    __epi_1xi64 v_32_dimension = __builtin_epi_vmv_v_x_1xi64(4294967295ULL, gvl);
-    __epi_1xi64 v_preconCycloOrderInv = __builtin_epi_vmv_v_x_1xi64(preconCycloOrderInv, gvl);
-    __epi_1xi64 v_cycloOrderInv = __builtin_epi_vmv_v_x_1xi64(cycloOrderInv, gvl);
-    uint64_t *input_stage_array = element;
-    uint64_t *output_stage_array = NULL;
-    uint64_t *swap_pointer_aux = NULL;
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            for (size_t lane = 0; lane < vector_length; lane++) {
 
-    uint32_t log_of_gvl = (uint32_t)log2((double)gvl);
+                size_t root_idx = m + (lane % m);
 
-    (void)v_shift_32;
-    (void)v_32_dimension;
+                uint32_t w = omegaTable[root_idx];
 
-    if (initialized_mem)
-    {
-        initialized_mem = 0;
-        aux_increment = (uint64_t *)malloc(gvl * sizeof(uint64_t));
-        auxiliary_array = (uint64_t *)malloc(p * sizeof(uint64_t));
-        for (uint32_t i = 0; i < gvl; i++)
-        {
-            aux_increment[i] = i;
-        }
-    }
+                size_t in_u  = (i >> 1) + lane;
+                size_t in_v  = (i >> 1) + lane + (p >> 1);
+                size_t out_r = i + 2 * lane;
+                if (in_v >= p  || out_r + 1 >= p) {
+                    break;
+                }
 
-    output_stage_array = auxiliary_array;
+                uint32_t u = x[in_u];
+                uint32_t v = x[in_v];
 
-    __epi_1xi64 v_index_1 = __builtin_epi_vmv_v_x_1xi64(1, gvl);
-    __epi_1xi64 v_index_original = __builtin_epi_vload_unsigned_1xi64(&aux_increment[0], gvl);
-    __epi_1xi64 v_index_stage_aux = __builtin_epi_vmv_v_x_1xi64((gvl >> 1) - 1, gvl);
-    __epi_1xi64 v_m = __builtin_epi_vmv_v_x_1xi64(gvl >> 1, gvl);
+                uint32_t r1, r2;
+                butterfly_kl(u, v, w, q, &r1, &r2);
 
-    uint32_t m = p >> 1;
-
-    for (uint32_t i = 0; i < (m >> log_of_gvl); i++)
-    {
-        uint64_t index = ((uint64_t)i) << log_of_gvl;
-
-        __epi_1xi64 v_S = __builtin_epi_vload_unsigned_1xi64(&rootOfUnityInverseTable[index + m], max_gvl);
-        __epi_1xi64 v_precomp_aux = __builtin_epi_vload_unsigned_1xi64(&preconRootOfUnityInverseTable[index + m], max_gvl);
-
-        __epi_1xi64 v_U = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[((index) << 1)]), 16, max_gvl);
-        __epi_1xi64 v_V = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[((index) << 1) + 1]), 16, max_gvl);
-
-        __epi_1xi64 v_result_0 = __builtin_epi_vadd_1xi64(v_U, v_V, max_gvl);
-
-        __epi_1xi1 mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-        v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
-
-        __epi_1xi64 v_q = __builtin_epi_vmulh_1xi64(v_V, v_preconCycloOrderInv, max_gvl);
-
-        __epi_1xi64 v_mult = __builtin_epi_vmul_1xi64(v_result_0, v_cycloOrderInv, max_gvl);
-        __epi_1xi64 v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-        v_result_0 = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-        mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-        v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
-
-        __epi_1xi64 v_result_1 = __builtin_epi_vsub_1xi64(v_U, v_V, max_gvl);
-        mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-        v_result_1 = __builtin_epi_vadd_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-        v_q = __builtin_epi_vmulh_1xi64(v_result_1, v_precomp_aux, max_gvl);
-
-        v_mult = __builtin_epi_vmul_1xi64(v_result_1, v_S, max_gvl);
-        v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-        v_result_1 = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-        mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-        v_result_1 = __builtin_epi_vsub_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-        v_q = __builtin_epi_vmulh_1xi64(v_result_1, v_preconCycloOrderInv, max_gvl);
-
-        v_mult = __builtin_epi_vmul_1xi64(v_result_1, v_cycloOrderInv, max_gvl);
-        v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-        v_result_1 = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-        mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-        v_result_1 = __builtin_epi_vsub_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-        __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[index]), v_result_0, max_gvl);
-        __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[index + stopvalue_sft1]), v_result_1, max_gvl);
-    }
-
-    swap_pointer_aux = output_stage_array;
-    output_stage_array = input_stage_array;
-    input_stage_array = swap_pointer_aux;
-    m >>= 1;
-    element_or_aux ^= 1;
-
-    for (; m >= gvl; m >>= 1, element_or_aux ^= 1)
-    {
-        for (uint32_t i = 0; i < (m >> log_of_gvl); i++)
-        {
-            uint64_t index = ((uint64_t)i) << log_of_gvl;
-
-            __epi_1xi64 v_S = __builtin_epi_vload_unsigned_1xi64(&rootOfUnityInverseTable[index + m], max_gvl);
-            __epi_1xi64 v_precomp_aux = __builtin_epi_vload_unsigned_1xi64(&preconRootOfUnityInverseTable[index + m], max_gvl);
-
-            for (uint32_t j = 0; j < (stopvalue_sft1 / m); j += 2)
-            {
-                __epi_1xi64 v_U = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[((index + j * m) << 1)]), 16, max_gvl);
-                __epi_1xi64 v_V = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[((index + j * m) << 1) + 1]), 16, max_gvl);
-                __epi_1xi64 _v_U = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[((index + (j + 1) * m) << 1)]), 16, max_gvl);
-                __epi_1xi64 _v_V = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[((index + (j + 1) * m) << 1) + 1]), 16, max_gvl);
-
-                __epi_1xi64 v_result_0 = __builtin_epi_vadd_1xi64(v_U, v_V, max_gvl);
-                __epi_1xi64 _v_result_0 = __builtin_epi_vadd_1xi64(_v_U, _v_V, max_gvl);
-
-                __epi_1xi1 mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-                v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
-                __epi_1xi1 _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_0, max_gvl);
-                _v_result_0 = __builtin_epi_vsub_1xi64_mask(_v_result_0, _v_result_0, v_coef_mod, _mask, max_gvl);
-
-                __epi_1xi64 v_result_1 = __builtin_epi_vsub_1xi64(v_U, v_V, max_gvl);
-                mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-                v_result_1 = __builtin_epi_vadd_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-                __epi_1xi64 _v_result_1 = __builtin_epi_vsub_1xi64(_v_U, _v_V, max_gvl);
-                _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_1, max_gvl);
-                _v_result_1 = __builtin_epi_vadd_1xi64_mask(_v_result_1, _v_result_1, v_coef_mod, _mask, max_gvl);
-
-                __epi_1xi64 v_q = __builtin_epi_vmulh_1xi64(v_result_1, v_precomp_aux, max_gvl);
-                __epi_1xi64 _v_q = __builtin_epi_vmulh_1xi64(_v_result_1, v_precomp_aux, max_gvl);
-
-                __epi_1xi64 v_mult = __builtin_epi_vmul_1xi64(v_result_1, v_S, max_gvl);
-                __epi_1xi64 v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-                v_result_1 = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-                mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-                v_result_1 = __builtin_epi_vsub_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-                __epi_1xi64 _v_mult = __builtin_epi_vmul_1xi64(_v_result_1, v_S, max_gvl);
-                __epi_1xi64 _v_aux = __builtin_epi_vmul_1xi64(_v_q, v_coef_mod, max_gvl);
-                _v_result_1 = __builtin_epi_vsub_1xi64(_v_mult, _v_aux, max_gvl);
-                _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_1, max_gvl);
-                _v_result_1 = __builtin_epi_vsub_1xi64_mask(_v_result_1, _v_result_1, v_coef_mod, _mask, max_gvl);
-
-                __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[index + j * m]), v_result_0, max_gvl);
-                __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[index + j * m + stopvalue_sft1]), v_result_1, max_gvl);
-                __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[index + (j + 1) * m]), _v_result_0, max_gvl);
-                __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[index + (j + 1) * m + stopvalue_sft1]), _v_result_1, max_gvl);
+                y[out_r]     = r1;
+                y[out_r + 1] = r2;
             }
         }
 
-        swap_pointer_aux = output_stage_array;
-        output_stage_array = input_stage_array;
-        input_stage_array = swap_pointer_aux;
+        swap_ptr_u32(&x, &y);
+        m <<= 1;
     }
 
-    __epi_1xi64 v_omega_og = __builtin_epi_vload_unsigned_1xi64(&rootOfUnityInverseTable[0], max_gvl);
-    __epi_1xi64 v_precomp_og = __builtin_epi_vload_unsigned_1xi64(&preconRootOfUnityInverseTable[0], max_gvl);
+    /*
+     * ============================================================
+     * C) Stages: vector_length <= m < p
+     *
+     * while m < p:
+     *     for i = 0 to m/vector_length - 1:
+     *         index = i * vector_length
+     *         W <- omegaTable[index + m]
+     *         for j = 0 to p/(2m) - 1:
+     *             U <- x[index + j*m]
+     *             V <- x[index + j*m + p/2]
+     *             y[(index + j*m)<<1 :: 2]     <- R1
+     *             y[((index + j*m)<<1)+1 :: 2] <- R2
+     *     SWAP ARRAYS(x,y)
+     *     m = 2m
+     * ============================================================
+     */
+    while (m < p) {
 
-    for (; m >= 2; m >>= 1, element_or_aux ^= 1)
-    {
-        __epi_1xi64 v_index = __builtin_epi_vand_1xi64(v_index_original, v_index_stage_aux, gvl);
-        v_index = __builtin_epi_vadd_1xi64(v_index, v_m, gvl);
-        __epi_1xi64 v_S = __builtin_epi_vrgather_1xi64(v_omega_og, v_index, gvl);
-        __epi_1xi64 v_precomp_aux = __builtin_epi_vrgather_1xi64(v_precomp_og, v_index, gvl);
+        for (size_t i = 0; i < m / vector_length; i++) {
 
-        v_index_stage_aux = __builtin_epi_vsrl_1xi64(v_index_stage_aux, v_index_1, gvl);
-        v_m = __builtin_epi_vsrl_1xi64(v_m, v_index_1, gvl);
+            size_t index = i * vector_length;
 
-        for (uint32_t i = 0; i < p; i += (max_gvl << 2))
-        {
-            uint32_t ii = i + (max_gvl << 1);
+            for (size_t j = 0; j < p / (2 * m); j++) {
 
-            __epi_1xi64 v_U = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[i]), 16, max_gvl);
-            __epi_1xi64 v_V = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[i + 1]), 16, max_gvl);
-            __epi_1xi64 _v_U = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[ii]), 16, max_gvl);
-            __epi_1xi64 _v_V = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[ii + 1]), 16, max_gvl);
+                for (size_t lane = 0; lane < vector_length; lane++) {
 
-            __epi_1xi64 v_result_0 = __builtin_epi_vadd_1xi64(v_U, v_V, max_gvl);
-            __epi_1xi64 _v_result_0 = __builtin_epi_vadd_1xi64(_v_U, _v_V, max_gvl);
+                    size_t root_idx = m + index + lane;
 
-            __epi_1xi1 mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-            v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
-            __epi_1xi1 _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_0, max_gvl);
-            _v_result_0 = __builtin_epi_vsub_1xi64_mask(_v_result_0, _v_result_0, v_coef_mod, _mask, max_gvl);
+                    uint32_t w = omegaTable[root_idx];
 
-            __epi_1xi64 v_result_1 = __builtin_epi_vsub_1xi64(v_U, v_V, max_gvl);
-            mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-            v_result_1 = __builtin_epi_vadd_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-            __epi_1xi64 _v_result_1 = __builtin_epi_vsub_1xi64(_v_U, _v_V, max_gvl);
-            _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_1, max_gvl);
-            _v_result_1 = __builtin_epi_vadd_1xi64_mask(_v_result_1, _v_result_1, v_coef_mod, _mask, max_gvl);
+                    size_t in_u = index + lane + j * m;
+                    size_t in_v = index + lane + j * m + (p >> 1);
 
-            __epi_1xi64 v_q = __builtin_epi_vmulh_1xi64(v_result_1, v_precomp_aux, max_gvl);
-            __epi_1xi64 _v_q = __builtin_epi_vmulh_1xi64(_v_result_1, v_precomp_aux, max_gvl);
+                    size_t out_r = (index + lane + j * m) << 1;
 
-            __epi_1xi64 v_mult = __builtin_epi_vmul_1xi64(v_result_1, v_S, max_gvl);
-            __epi_1xi64 v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-            v_result_1 = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-            mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-            v_result_1 = __builtin_epi_vsub_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
+                    if (in_v >= p  || out_r + 1 >= p) {
+                        break;
+                    }
 
-            __epi_1xi64 _v_mult = __builtin_epi_vmul_1xi64(_v_result_1, v_S, max_gvl);
-            __epi_1xi64 _v_aux = __builtin_epi_vmul_1xi64(_v_q, v_coef_mod, max_gvl);
-            _v_result_1 = __builtin_epi_vsub_1xi64(_v_mult, _v_aux, max_gvl);
-            _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_1, max_gvl);
-            _v_result_1 = __builtin_epi_vsub_1xi64_mask(_v_result_1, _v_result_1, v_coef_mod, _mask, max_gvl);
+                    uint32_t u = x[in_u];
+                    uint32_t v = x[in_v];
 
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[i >> 1]), v_result_0, max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[(i >> 1) + stopvalue_sft1]), v_result_1, max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[ii >> 1]), _v_result_0, max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[(ii >> 1) + stopvalue_sft1]), _v_result_1, max_gvl);
+                    uint32_t r1, r2;
+                    butterfly_kl(u, v, w, q, &r1, &r2);
+
+                    y[out_r]     = r1;
+                    y[out_r + 1] = r2;
+                }
+            }
         }
-
-        swap_pointer_aux = output_stage_array;
-        output_stage_array = input_stage_array;
-        input_stage_array = swap_pointer_aux;
+        swap_ptr_u32(&x, &y);
+        m <<= 1;
     }
 
-    if (m != 0)
-    {
-        v_omega_og = __builtin_epi_vmv_v_x_1xi64(rootOfUnityInverseTable[1], max_gvl);
-        v_precomp_og = __builtin_epi_vmv_v_x_1xi64(preconRootOfUnityInverseTable[1], max_gvl);
-
-        for (uint32_t i = 0; i < p; i += (max_gvl << 2))
-        {
-            uint32_t ii = i + (max_gvl << 1);
-
-            __epi_1xi64 v_U = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[i]), 16, max_gvl);
-            __epi_1xi64 v_V = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[i + 1]), 16, max_gvl);
-            __epi_1xi64 _v_U = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[ii]), 16, max_gvl);
-            __epi_1xi64 _v_V = __builtin_epi_vload_strided_unsigned_1xi64(&(input_stage_array[ii + 1]), 16, max_gvl);
-
-            __epi_1xi64 v_result_0 = __builtin_epi_vadd_1xi64(v_U, v_V, max_gvl);
-            __epi_1xi64 _v_result_0 = __builtin_epi_vadd_1xi64(_v_U, _v_V, max_gvl);
-
-            __epi_1xi1 mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_0, max_gvl);
-            v_result_0 = __builtin_epi_vsub_1xi64_mask(v_result_0, v_result_0, v_coef_mod, mask, max_gvl);
-            __epi_1xi1 _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_0, max_gvl);
-            _v_result_0 = __builtin_epi_vsub_1xi64_mask(_v_result_0, _v_result_0, v_coef_mod, _mask, max_gvl);
-
-            __epi_1xi64 v_result_1 = __builtin_epi_vsub_1xi64(v_U, v_V, max_gvl);
-            mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-            v_result_1 = __builtin_epi_vadd_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-            __epi_1xi64 _v_result_1 = __builtin_epi_vsub_1xi64(_v_U, _v_V, max_gvl);
-            _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_1, max_gvl);
-            _v_result_1 = __builtin_epi_vadd_1xi64_mask(_v_result_1, _v_result_1, v_coef_mod, _mask, max_gvl);
-
-            __epi_1xi64 v_q = __builtin_epi_vmulh_1xi64(v_result_1, v_precomp_og, max_gvl);
-            __epi_1xi64 _v_q = __builtin_epi_vmulh_1xi64(_v_result_1, v_precomp_og, max_gvl);
-
-            __epi_1xi64 v_mult = __builtin_epi_vmul_1xi64(v_result_1, v_omega_og, max_gvl);
-            __epi_1xi64 v_aux = __builtin_epi_vmul_1xi64(v_q, v_coef_mod, max_gvl);
-            v_result_1 = __builtin_epi_vsub_1xi64(v_mult, v_aux, max_gvl);
-            mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, v_result_1, max_gvl);
-            v_result_1 = __builtin_epi_vsub_1xi64_mask(v_result_1, v_result_1, v_coef_mod, mask, max_gvl);
-
-            __epi_1xi64 _v_mult = __builtin_epi_vmul_1xi64(_v_result_1, v_omega_og, max_gvl);
-            __epi_1xi64 _v_aux = __builtin_epi_vmul_1xi64(_v_q, v_coef_mod, max_gvl);
-            _v_result_1 = __builtin_epi_vsub_1xi64(_v_mult, _v_aux, max_gvl);
-            _mask = __builtin_epi_vmsleu_1xi64(v_coef_mod, _v_result_1, max_gvl);
-            _v_result_1 = __builtin_epi_vsub_1xi64_mask(_v_result_1, _v_result_1, v_coef_mod, _mask, max_gvl);
-
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[i >> 1]), v_result_0, max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[(i >> 1) + stopvalue_sft1]), v_result_1, max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[ii >> 1]), _v_result_0, max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&(output_stage_array[(ii >> 1) + stopvalue_sft1]), _v_result_1, max_gvl);
-        }
-
-        element_or_aux ^= 1;
-    }
-
-    if (element_or_aux)
-    {
-        for (uint32_t i = 0; i < p; i += max_gvl)
-        {
-            __epi_1xi64 v_auxarr = __builtin_epi_vload_unsigned_1xi64(&(output_stage_array[i]), max_gvl);
-            __builtin_epi_vstore_unsigned_1xi64(&element[i], v_auxarr, max_gvl);
+    /*
+     * Se il risultato finale è in tmp, lo ricopio in output.
+     */
+    if (x != output) {
+        for (size_t i = 0; i < n; i++) {
+            output[i] = x[i];
         }
     }
 }
+// NTT KORN LAMBIOTTE CON SOTTOFUNZIONI SEAL: fedele alla vettoriale 
+void ntt_korn_lambiotte_seal(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Modulus *q) {
+    uint32_t *x = output;
+    uint32_t *y = tmp;
+
+    const size_t p = n;
+
+    for (size_t i = 0; i < n; i++) {
+        x[i] = input[i];
+    }
+
+    size_t m = 1;
+
+    /*
+     * ============================================================
+     * A) Stage: m = 1
+     * KL_STANDARD_LOOP(x, broadcast(omegaTable[1]))
+     * ============================================================
+     */
+    {
+        uint32_t w = omegaTable[1];
+
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            for (size_t lane = 0; lane < vector_length; lane++) {
+
+                size_t in_u  = (i >> 1) + lane;
+                size_t in_v  = (i >> 1) + lane + (p >> 1);
+                size_t out_r = i + 2 * lane;
+
+                if (in_v >= p || out_r + 1 >= p) {
+                    break;
+                }
+
+                uint32_t u = x[in_u];
+                uint32_t v = x[in_v];
+
+                uint32_t r1, r2;
+                butterfly_kl_seal(u, v, w, q, &r1, &r2);
+
+                y[out_r]     = r1;
+                y[out_r + 1] = r2;
+            }
+        }
+
+        swap_ptr_u32(&x, &y);
+        m <<= 1;
+    }
+
+    /*
+     * ============================================================
+     * B) Stages: 1 < m < vector_length
+     *
+     * while m < vector_length:
+     *     W <- omegaTable[m]
+     *     KL_STANDARD_LOOP(x, W)
+     *     m = 2m
+     * ============================================================
+     */
+    while (m < vector_length && m < p) {
+
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            for (size_t lane = 0; lane < vector_length; lane++) {
+
+                size_t root_idx = m + (lane % m);
+
+                uint32_t w = omegaTable[root_idx];
+
+                size_t in_u  = (i >> 1) + lane;
+                size_t in_v  = (i >> 1) + lane + (p >> 1);
+                size_t out_r = i + 2 * lane;
+                if (in_v >= p  || out_r + 1 >= p) {
+                    break;
+                }
+
+                uint32_t u = x[in_u];
+                uint32_t v = x[in_v];
+
+                uint32_t r1, r2;
+                butterfly_kl_seal(u, v, w, q, &r1, &r2);
+
+                y[out_r]     = r1;
+                y[out_r + 1] = r2;
+            }
+        }
+
+        swap_ptr_u32(&x, &y);
+        m <<= 1;
+    }
+
+    /*
+     * ============================================================
+     * C) Stages: vector_length <= m < p
+     *
+     * while m < p:
+     *     for i = 0 to m/vector_length - 1:
+     *         index = i * vector_length
+     *         W <- omegaTable[index + m]
+     *         for j = 0 to p/(2m) - 1:
+     *             U <- x[index + j*m]
+     *             V <- x[index + j*m + p/2]
+     *             y[(index + j*m)<<1 :: 2]     <- R1
+     *             y[((index + j*m)<<1)+1 :: 2] <- R2
+     *     SWAP ARRAYS(x,y)
+     *     m = 2m
+     * ============================================================
+     */
+    while (m < p) {
+
+        for (size_t i = 0; i < m / vector_length; i++) {
+
+            size_t index = i * vector_length;
+
+            for (size_t j = 0; j < p / (2 * m); j++) {
+
+                for (size_t lane = 0; lane < vector_length; lane++) {
+
+                    size_t root_idx = m + index + lane;
+
+                    uint32_t w = omegaTable[root_idx];
+
+                    size_t in_u = index + lane + j * m;
+                    size_t in_v = index + lane + j * m + (p >> 1);
+
+                    size_t out_r = (index + lane + j * m) << 1;
+
+                    if (in_v >= p  || out_r + 1 >= p) {
+                        break;
+                    }
+
+                    uint32_t u = x[in_u];
+                    uint32_t v = x[in_v];
+
+                    uint32_t r1, r2;
+                    butterfly_kl_seal(u, v, w, q, &r1, &r2);
+
+                    y[out_r]     = r1;
+                    y[out_r + 1] = r2;
+                }
+            }
+        }
+        swap_ptr_u32(&x, &y);
+        m <<= 1;
+    }
+
+    /*
+     * Se il risultato finale è in tmp, lo ricopio in output.
+     */
+    if (x != output) {
+        for (size_t i = 0; i < n; i++) {
+            output[i] = x[i];
+        }
+    }
+}
+
+
+
+
+
+
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+////                                                                                               ////
+////                                 VETTORIALE                                                    ////
+////                                                                                               ////
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+// NTT KL VETTORIALE: fedele al paper
+void cve2_ntt_korn_lambiotte(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Parms *parms) {
+    uint32_t *x = output;
+    uint32_t *y = tmp;
+
+    const size_t p = n;
+    int m = 1;
+
+    uint32_t w;
+    uint32_t q = parms->curr_modulus->value;
+    uint32_t const_ratio_0 = parms->curr_modulus->const_ratio[0];
+    uint32_t const_ratio_1 = parms->curr_modulus->const_ratio[1];
+    uint32_t q_meno1 = q-1;
+
+
+    // COPIO "INPUT" IN "X":
+    asm volatile(
+        "mv t0, %[n]\n"              // t0 = elementi rimanenti
+
+        "1:\n"
+        "vsetvli t1, t0, e32, m1\n"  // t1 = vl
+        "vle32.v v0, (%[input])\n"   // v0     = input
+        "vse32.v v0, (%[output])\n"  // output = v0 
+
+        "slli t2, t1, 2\n"                  // byte = vl * 4
+        "add %[input], %[input], t2\n"      // input += vl*4
+        "add %[output], %[output], t2\n"    // x += vl*4
+        "sub t0, t0, t1\n"                  // n -= vl
+
+        "bnez t0, 1b\n"             // loop
+        : [input] "+r" (input), [output] "+r" (x)
+        : [n] "r" (n)
+        : "t0", "t1", "t2", "v0", "memory"
+    );
+    x = output;
+    y = tmp;
+
+   
+
+    
+    // STAGE A:
+    w = omegaTable[1];
+    for (size_t i = 0; i < p; i += 2 * vector_length) {
+
+        //size_t n_remaining = (p - i) >> 1;
+        size_t n_remaining = vector_length;
+
+        asm volatile(
+            "vsetvli t3, %[n_remaining], e32, m1\n"
+
+            // LOAD V = x[i/2 + k + p/2]
+            "srai t5, %[i], 1\n"            // t5 = i / 2
+            "add  t5, t5, %[p_half]\n"      // t5 = p/2 + i/2
+            "slli t5, t5, 2\n"              // t5 = p/2 + i/2 * 4 byte
+            "add  t5, %[x], t5\n"           // t5 = & x[p/2 + i/2]
+            "vle32.v v2, (t5)\n"            // v2 = V = x[i/2+p/2, i/2+p/2+1, i/2+p/2+2, ..., i/2+p/2+127]
+            
+            // BROADCAST w (non lo faccio così uso istruz vx)
+            // "vmv.v.x v3, %[w]\n"
+
+            // BUTTERFLY:
+            // 1) MUL MOD:      T = V * W   mod q
+            // 1.1) MUL WIDE:
+            "vmul.vx v1, v2, %[w]\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+            "vmulhu.vx v2, v2, %[w]\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+            // 1.2) BARRETT:
+            // ROUND 1:
+            "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+            "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+            "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+            "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+            "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+            "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+            // ROUND 2:
+            "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+            "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+            "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+            "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+            "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+            "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+            "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+            "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+            // BARRETT SUBTRACTION:
+            "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+            "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+            // SHIFT RESULT ( su tmp = v11 ):
+            "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                    // v0[i] = 0                             se v11[i] <= q-1                                      
+            "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                    // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+            "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                    // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+            "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                    // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+                                                    
+            // LOAD U = x[i/2 + k]
+            "srai t4, %[i], 1\n"            // t4 = i / 2
+            "slli t4, t4, 2\n"              // t4 = (i / 2) * 4 byte
+            "add  t4, %[x], t4\n"           // t4 = & x[i / 2]
+            "vle32.v v1, (t4)\n"            // v1 = U = x[i/2, i/2+1, i/2+2, ..., i/2+127]
+
+                                            // FIN QUI:
+                                            // v3[i] = T = V * W   mod q
+                                            // v1[i] = U
+
+            // BUTTERFLY:
+            // 2) ADD MOD:      r1 = u + t mod Q
+            "vadd.vv v4, v1, v3\n"
+            "vmsgtu.vx v0, v4, %[q_meno1]\n"
+            "vsub.vx v5, v0, x0\n"
+            "vand.vx v2, v5, %[q]\n" 
+            "vsub.vv v2, v2, v4\n"
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+
+            // BUTTERFLY:
+            // 3) SUB MOD:
+            "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+            "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+            "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+            "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+            "vadd.vv  v4, v4, v5\n"       // v4 = R2
+            // 3) SUB MOD:         r2 = u - t mod q
+            // 3.1) NEG MOD di T rispetto a q:
+            //"vmsgtu.vx v0, v3, x0\n"
+            //"vsub.vx v4, v0, x0\n"
+            //"vsub.vx v5, v1, %[q]\n"
+            //"vand.vv v4, v4, v5\n"           // v4 = -T
+            // 3.2) ADD MOD tra U e neg(T):
+            //"vadd.vv v4, v1, v4\n"
+            //"vmsgtu.vx v0, v4, %[q_meno1]\n"
+            //"vsub.vx v5, v0, x0\n"
+            //"vand.vx v5, v5, %[q]\n" 
+            //"vsub.vv v4, v1, v5\n"          // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+                                            // v4[i] = R2 = U - T mod q
+        
+            
+            // STRIDED STORE (stride = 2)
+            "slli t6, %[i], 2\n"                // t6      = i * 4 byte
+            "add  t6, %[y], t6\n"               // t6      = & y[i]
+            "vsse32.v v2, (t6), %[stride]\n"    // y[i + 2k] = R1
+            "addi t6, t6, 4\n"
+            "vsse32.v v4, (t6), %[stride]\n"    // y[i + 1 + 2k] = R2
+            //"slli t6, %[i], 2\n"                // t6      = i * 4 byte
+            //"add  t6, %[y], t6\n"               // t6      = & y[i]
+            //"vsse32.v v6, (t6), %[stride]\n"    // y[2k]   = R1
+            //"addi t6, t6, 4\n"                  // t6      = & y[i+1]
+            //"vsse32.v v7, (t6), %[stride]\n"    // y[2k+i] = R2
+
+            :
+            : [x] "r"(x), [y] "r"(y), [i] "r"(i), [n_remaining] "r"(n_remaining), [w] "r"(w), 
+              [q] "r"(q), [q_meno1] "r"(q_meno1), [p_half] "r"(p >> 1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1), 
+              [stride] "r"(8)   // stride 2 * 4 byte
+            : "t3","t4","t5","t6","v0","v1","v2","v3","v4","v5","v6","v7","memory"
+        );
+    }
+    // SWAP x <-> y
+    uint32_t *swap_tmp = x;
+    x = y;
+    y = swap_tmp;
+
+
+
+
+
+    // STAGE "B":
+    m = 2;
+    while (m < vector_length) {
+
+        uint32_t w_vec[vector_length];
+        for (size_t k = 0; k < vector_length; k++) {
+            w_vec[k] = omegaTable[m + (k % m)];
+        }
+
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            size_t remaining = vector_length;
+            uint32_t *u_ptr = &x[i >> 1];
+            uint32_t *v_ptr = &x[(i >> 1) + (p >> 1)];
+            uint32_t *y_ptr = &y[i];
+            const uint32_t *w_ptr = w_vec;
+
+            while (remaining > 0) {
+
+                asm volatile(
+                    "vsetvli t0, %[rem], e32, m1\n"
+
+                    // LOAD V, W:
+                    "vle32.v v3, (%[v])\n"          // v3[i] = V
+                    "vle32.v v4, (%[w])\n"          // v4[i]m= W
+
+                    // BUTTERFLY:
+                    // 1) MUL MOD:      T = V * W   mod q
+                    // 1.1) MUL WIDE:
+                    "vmul.vv v1, v3, v4\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+                    "vmulhu.vv v2, v3, v4\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+                    // 1.2) BARRETT:
+                    // ROUND 1:
+                    "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                    "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                    "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                    "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                    "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                    "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                    // ROUND 2:
+                    "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                    "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                    "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                    "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                    "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                    "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                    "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                    "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                    // BARRETT SUBTRACTION:
+                    "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                    "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+                    // SHIFT RESULT ( su tmp = v11 ):
+                    "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                            // v0[i] = 0                             se v11[i] <= q-1                                      
+                    "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                            // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                    "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                            // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                    "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                            // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+
+
+                    // LOAD U
+                    "vle32.v v1, (%[u])\n"                  // FIN QUI:
+                                                            // v3[i] = T  = V * W   mod q
+                                                            // v1[i] = U
+
+                    // BUTTERFLY:
+                    // 2) ADD MOD:      r1 = u + t mod Q
+                    "vadd.vv v4, v1, v3\n"
+                    "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    "vsub.vx v5, v0, x0\n"
+                    "vand.vx v2, v5, %[q]\n" 
+                    "vsub.vv v2, v2, v4\n"
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+
+                    // BUTTERFLY:
+                    // 3) SUB MOD:
+                    "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+                    "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+                    "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+                    "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+                    "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                    // 3) SUB MOD:         r2 = u - t mod q
+                    // 3.1) NEG MOD di T rispetto a q:
+                    //"vmsgtu.vx v0, v3, x0\n"
+                    //"vsub.vx v4, v0, x0\n"
+                    //"vsub.vx v5, v1, %[q]\n"
+                    //"vand.vv v4, v4, v5\n"           // v4 = -T
+                    // 3.2) ADD MOD tra U e neg(T):
+                    //"vadd.vv v4, v1, v4\n"
+                    //"vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    //"vsub.vx v5, v0, x0\n"
+                    //"vand.vx v5, v5, %[q]\n" 
+                    //"vsub.vv v4, v1, v5\n"          // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+                                                    // v4[i] = R2 = U - T mod q
+
+                    // STORE:
+                    "vsse32.v v2, (%[y]), %[stride]\n"
+                    "addi t2, %[y], 4\n"
+                    "vsse32.v v4, (t2), %[stride]\n"
+                    //"vse32.v v2, (%[u])\n"
+                    //"vse32.v v4, (%[v])\n"
+
+                    // AGGIORNAMENTO PUNTATORI:
+                    "slli t2, t0, 3\n"        // vl * 8 byte
+                    "slli t1, t0, 2\n"
+                    "add %[u], %[u], t1\n"
+                    "add %[v], %[v], t1\n"
+                    "add %[w], %[w], t1\n"
+                    "add %[y], %[y], t2\n"
+                    "sub %[rem], %[rem], t0\n"
+
+                    : [u] "+r"(u_ptr), [v] "+r"(v_ptr), [w] "+r"(w_ptr), [y] "+r"(y_ptr), [rem] "+r"(remaining)
+                    : [q] "r"(q), [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1),
+                      [stride] "r"(8)   // stride 2 * 4 byte
+                    : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7","memory"
+                );
+            }
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+
+
+
+
+    // STAGE "C":
+    m = vector_length;
+    while (m < n) {
+        for (size_t i = 0; i < m / vector_length; i++) {
+            size_t index = i * vector_length;
+            const uint32_t *w_ptr = &omegaTable[index + m];
+
+            for (size_t j = 0; j < n / (2 * m); j++) {
+
+                uint32_t *u_ptr = &x[index + j * m];
+                uint32_t *v_ptr = &x[index + j * m + n / 2];
+                uint32_t *y_ptr = &y[(index + j * m) << 1];
+
+                asm volatile(
+                    "vsetvli t0, %[vl], e32, m1\n"
+                
+                    // LOAD V, W:
+                    "vle32.v v2, (%[v])\n"
+                    "vle32.v v4, (%[w])\n"
+  
+
+                    // BUTTERFLY:
+                    // 1) MUL MOD:      T = V * W   mod q
+                    // 1.1) MUL WIDE:
+                    "vmul.vv v1, v2, v4\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+                    "vmulhu.vv v2, v2, v4\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+                    // 1.2) BARRETT:
+                    // ROUND 1:
+                    "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                    "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                    "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                    "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                    "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                    "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                    // ROUND 2:
+                    "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                    "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                    "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                    "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                    "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                    "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                    "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                    "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                    // BARRETT SUBTRACTION:
+                    "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                    "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+                    // SHIFT RESULT ( su tmp = v11 ):
+                    "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                            // v0[i] = 0                             se v11[i] <= q-1                                      
+                    "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                            // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                    "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                            // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                    "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                            // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+
+
+                    // LOAD U:
+                    "vle32.v v1, (%[u])\n"                  // FIN QUI: 
+                                                            // v3[i] = T = V * W   mod q
+                                                            // v1[i] = U
+
+                    // BUTTERFLY:
+                    // 2) ADD MOD:      r1 = u + t mod Q
+                    "vadd.vv v4, v1, v3\n"
+                    "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    "vsub.vx v5, v0, x0\n"
+                    "vand.vx v2, v5, %[q]\n" 
+                    "vsub.vv v2, v2, v4\n"
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+
+                    // BUTTERFLY:
+                    // SUB MOD:
+                    // 3) SUB MOD:
+                    "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+                    "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+                    "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+                    "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+                    "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                    // 3) SUB MOD:         r2 = u - t mod q
+                    // 3.1) NEG MOD di T rispetto a q:
+                    //"vmsgtu.vx v0, v3, x0\n"
+                    //"vsub.vx v4, v0, x0\n"
+                    //"vsub.vx v5, v1, %[q]\n"
+                    //"vand.vv v4, v4, v5\n"           // v4 = -T
+                    // 3.2) ADD MOD tra U e neg(T):
+                    //"vadd.vv v4, v1, v4\n"
+                    //"vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    //"vsub.vx v5, v0, x0\n"
+                    //"vand.vx v5, v5, %[q]\n" 
+                    //"vsub.vv v4, v1, v5\n"          // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+                                                    // v4[i] = R2 = U - T mod q
+
+                    
+                    // STRIDED STORE (stride 2)
+                    "li t1, 8\n"                    // stride = 2 * 4 byte
+                    "vsse32.v v2, (%[y]), t1\n"     // R1
+                    "addi t2, %[y], 4\n"
+                    "vsse32.v v4, (t2), t1\n"       // R2
+                    //"li t1, 8\n"                    // stride = 2 * 4 byte
+                    //"vsse32.v v3, (%[y]), t1\n"     // y[2k]   = R1
+                    //"addi t2, %[y], 4\n"
+                    //"vsse32.v v4, (t2), t1\n"       // y[2k+i] = R2
+
+                    :
+                    : [u] "r"(u_ptr), [v] "r"(v_ptr), [y] "r"(y_ptr), [w] "r"(w_ptr), [q] "r"(q), [vl] "r"(vector_length),
+                      [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+                    : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7", "memory"
+                );
+            }
+        }
+
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+
+    
+    // Se il risultato finale è in tmp, lo ricopio in output
+    if (x != output) {
+        for (size_t i = 0; i < n; i++) {
+            output[i] = x[i];
+        }
+    }
+}
+
+
+
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+////                                                                                               ////
+////                                    IBRIDA                                                     ////
+////                                                                                               ////
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+__attribute__((noinline)) static void mul_mod_vx_to_v3(uint32_t w, const Modulus *q, size_t vl)
+{
+    volatile uint32_t *v2 = VRF_REG_ADDR(2);  // registro vettoriale v2
+    volatile uint32_t *v3 = VRF_REG_ADDR(3);  // registro vettoriale v3
+
+    for (size_t k = 0; k < vl; k++) {
+        //uint32_t V = v2[k];
+        //v3[k] = mul_mod(V, w, q);
+        v3[k] = mul_mod(v2[k], w, q);
+    }
+}
+__attribute__((noinline)) static void mul_mod_v3v4_to_v3(const Modulus * q, size_t vl)
+{
+    volatile uint32_t *v3 = VRF_REG_ADDR(3);  // registro vettoriale v3
+    volatile uint32_t *v4 = VRF_REG_ADDR(4);  // registro vettoriale v3
+
+    for (size_t k = 0; k < vl; k++) {
+        v3[k] = mul_mod(v3[k], v4[k], q);
+    }
+}
+__attribute__((noinline)) static void mul_mod_v2v4_to_v3(const Modulus * q, size_t vl)
+{
+    volatile uint32_t *v2 = VRF_REG_ADDR(2);  // registro vettoriale v2
+    volatile uint32_t *v3 = VRF_REG_ADDR(3);  // registro vettoriale v3
+    volatile uint32_t *v4 = VRF_REG_ADDR(4);  // registro vettoriale v3
+    for (size_t k = 0; k < vl; k++) {
+        v3[k] = mul_mod(v2[k], v4[k], q);
+    }
+}
+__attribute__((noinline)) static void strided_store_r1_r2_to_ram(uint32_t *y, size_t vl) {
+    volatile uint32_t *r1 = VRF_REG_ADDR(2);  // R1
+    volatile uint32_t *r2 = VRF_REG_ADDR(4);  // R2
+
+    for (size_t k = 0; k < vl; k++) {
+        y[2 * k]     = r1[k];  // R1
+        y[2 * k + 1] = r2[k];  // R2
+    }
+}
+
+void cve2_ntt_korn_lambiotte_mul_mod(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Parms *parms) {
+    uint32_t *x = output;
+    uint32_t *y = tmp;
+
+    const size_t p = n;
+    int m = 1;
+
+    uint32_t w;
+    Modulus *mod = parms->curr_modulus;
+    uint32_t q = mod->value;
+    uint32_t const_ratio_0 = parms->curr_modulus->const_ratio[0];
+    uint32_t const_ratio_1 = parms->curr_modulus->const_ratio[1];
+    uint32_t q_meno1 = q-1;
+    
+
+    
+    // COPIO "INPUT" IN "X":
+    asm volatile(
+        "mv t0, %[n]\n"              // t0 = elementi rimanenti
+
+        "1:\n"
+        "vsetvli t1, t0, e32, m1\n"  // t1 = vl
+        "vle32.v v0, (%[input])\n"   // v0     = input
+        "vse32.v v0, (%[output])\n"  // output = v0 
+
+        "slli t2, t1, 2\n"                  // byte = vl * 4
+        "add %[input], %[input], t2\n"      // input += vl*4
+        "add %[output], %[output], t2\n"    // x += vl*4
+        "sub t0, t0, t1\n"                  // n -= vl
+
+        "bnez t0, 1b\n"             // loop
+        : [input] "+r" (input), [output] "+r" (x)
+        : [n] "r" (n)
+        : "t0", "t1", "t2", "v0", "memory"
+    );
+    x = output;
+    y = tmp;
+
+
+    
+    // STAGE "A":
+    w = omegaTable[1];
+    for (size_t i = 0; i < p; i += 2 * vector_length) {
+
+        asm volatile(
+            "vsetvli t0, %[vector_lenght], e32, m1\n"
+
+            // LOAD V = x[i/2 + k + p/2]
+            "srai t5, %[i], 1\n"            // t5 = i / 2
+            "add  t5, t5, %[p_half]\n"      // t5 = p/2 + i/2
+            "slli t5, t5, 2\n"              // t5 = p/2 + i/2 * 4 byte
+            "add  t5, %[x], t5\n"           // t5 = & x[p/2 + i/2]
+            "vle32.v v2, (t5)\n"            // v2 = V = x[i/2+p/2, i/2+p/2 +1, i/2+p/2 +2, ..., i/2+p/2 +127]
+            
+            :
+            :  [x] "r"(x), [i] "r"(i), [vector_lenght] "r"(vector_length), [p_half] "r"(p >> 1)
+            : "t0", "t5","v2","memory"
+        );
+
+        // BUTTERFLY:
+        // 1) MUL MOD:      T = V * W   mod q
+        // mediante un for devo prendere ogni elemento di v2 e applicargli la mul_mod
+        mul_mod_vx_to_v3(w, mod, vector_length);              
+            /*
+            // 1.1) MUL WIDE:
+            "vmul.vx v1, v2, %[w]\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+            "vmulhu.vx v2, v2, %[w]\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+            // 1.2) BARRETT:
+            // ROUND 1:
+            "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+            "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+            "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+            "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+            "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+            "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+            // ROUND 2:
+            "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+            "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+            "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+            "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+            "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+            "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+            "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+            "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+            // BARRETT SUBTRACTION:
+            "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+            "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+            // SHIFT RESULT ( su tmp = v11 ):
+            "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                    // v0[i] = 0                             se v11[i] <= q-1                                      
+            "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                    // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+            "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                    // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+            "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                    // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+            */
+
+    
+        asm volatile (
+            // LOAD U = x[i/2 + k]
+            "srai t4, %[i], 1\n"            // t4 = i / 2
+            "slli t4, t4, 2\n"              // t4 = (i / 2) * 4 byte
+            "add  t4, %[x], t4\n"           // t4 = & x[i / 2]
+            "vle32.v v1, (t4)\n"            // v1 = U = x[i/2, i/2+1, i/2+2, ..., i/2+127]
+
+                                            // FIN QUI:
+                                            // v3[i] = T = V * W   mod q
+                                            // v1[i] = U
+            
+            // BUTTERFLY:
+            // 2) ADD MOD:      r1 = u + t mod Q
+            "vadd.vv v4, v1, v3\n"
+            "vmsgtu.vx v0, v4, %[q_meno1]\n"
+            "vsub.vx v5, v0, x0\n"
+            "vand.vx v2, v5, %[q]\n" 
+            "vsub.vv v2, v2, v4\n"
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+
+            // BUTTERFLY:
+            // 3) SUB MOD:
+            "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+            "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+            "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+            "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+            "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+                                            // v4[i] = R2 = U - T mod q
+            :
+            : [x] "r"(x), [y] "r"(y), [i] "r"(i), [w] "r"(w), 
+              [q] "r"(q), [q_meno1] "r"(q_meno1), [p_half] "r"(p >> 1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+            : "t4","v0","v1","v2","v3","v4","v5","memory"
+        );
+
+        strided_store_r1_r2_to_ram(&y[i], vector_length);               
+            /*
+            // STRIDED STORE (stride = 2)
+            "slli t6, %[i], 2\n"                // t6      = i * 4 byte
+            "add  t6, %[y], t6\n"               // t6      = & y[i]
+            "vsse32.v v2, (t6), %[stride]\n"    // y[i + 2k] = R1
+            "addi t6, t6, 4\n"
+            "vsse32.v v4, (t6), %[stride]\n"    // y[i + 1 + 2k] = R2
+            */   
+              
+    }
+    
+    // SWAP x <-> y
+    uint32_t *swap_tmp = x;
+    x = y;
+    y = swap_tmp;    
+                                          
+
+
+    
+    // STAGE "B":
+    m = 2;
+    while (m < vector_length) {
+
+        uint32_t w_vec[vector_length];
+        for (size_t k = 0; k < vector_length; k++) {
+            w_vec[k] = omegaTable[m + (k % m)];
+        }
+
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            int n_remaining = vector_length;
+            uint32_t *u_ptr = &x[i >> 1];
+            uint32_t *v_ptr = &x[(i >> 1) + (p >> 1)];
+            uint32_t *y_ptr = &y[i];
+            const uint32_t *w_ptr = w_vec;
+
+            asm volatile(
+                "vsetvli t0, %[vector_length], e32, m1\n"
+
+                // LOAD V, W:
+                "vle32.v v3, (%[v])\n"          // v3[i] = V
+                "vle32.v v4, (%[w])\n"          // v4[i]m= W
+                
+                : [v] "+r"(v_ptr), [w] "+r"(w_ptr)
+                : [vector_length] "r"(vector_length)
+                : "t0", "v3","v4","memory"
+            );
+
+
+            // BUTTERFLY:
+            mul_mod_v3v4_to_v3(mod, vector_length);
+                /*
+                // 1) MUL MOD:      T = V * W   mod q
+                // 1.1) MUL WIDE:
+                "vmul.vv v1, v3, v4\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+                "vmulhu.vv v2, v3, v4\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+                // 1.2) BARRETT:
+                // ROUND 1:
+                "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                // ROUND 2:
+                "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                // BARRETT SUBTRACTION:
+                "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+                // SHIFT RESULT ( su tmp = v11 ):
+                "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                        // v0[i] = 0                             se v11[i] <= q-1                                      
+                "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                        // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+                */
+            
+    
+            asm volatile(
+                // LOAD U
+                "vle32.v v1, (%[u])\n"                  // FIN QUI:
+                                                        // v3[i] = T  = V * W   mod q
+                                                        // v1[i] = U
+
+                // BUTTERFLY:
+                // 2) ADD MOD:      r1 = u + t mod Q
+                "vadd.vv v4, v1, v3\n"
+                "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                "vsub.vx v5, v0, x0\n"
+                "vand.vx v2, v5, %[q]\n" 
+                "vsub.vv v2, v2, v4\n"
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+
+                // BUTTERFLY:
+                // 3) SUB MOD:
+                "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+                "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+                "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+                "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+                "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+                                                // v4[i] = R2 = U - T mod q
+
+                //"sub %[rem], %[rem], t0\n"
+
+                : [u] "+r"(u_ptr), [v] "+r"(v_ptr), [w] "+r"(w_ptr), [y] "+r"(y_ptr)
+                : [q] "r"(q), [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1),
+                    [stride] "r"(8)   // stride 2 * 4 byte
+                : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7","memory"
+            );
+
+
+            // STORE:
+            strided_store_r1_r2_to_ram(y_ptr, vector_length);
+                /*
+                    "vsse32.v v2, (%[y]), %[stride]\n"
+                    "addi t2, %[y], 4\n"
+                    "vsse32.v v4, (t2), %[stride]\n"
+
+                    // AGGIORNAMENTO PUNTATORI:
+                    "slli t2, t0, 3\n"        // vl * 8 byte
+                    "slli t1, t0, 2\n"
+                    "add %[u], %[u], t1\n"
+                    "add %[v], %[v], t1\n"
+                    "add %[w], %[w], t1\n"
+                    "add %[y], %[y], t2\n"
+                    "sub %[rem], %[rem], t0\n"
+                    */                         
+            
+          
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+    
+
+
+
+    
+    // STAGE "C":
+    m = vector_length;
+    while (m < n) {
+        for (size_t i = 0; i < m / vector_length; i++) {
+            size_t index = i * vector_length;
+            const uint32_t *w_ptr = &omegaTable[index + m];
+
+            
+            for (size_t j = 0; j < n / (2 * m); j++) {
+                size_t n_remaining = vector_length;
+                uint32_t *u_ptr = &x[index + j * m];
+                uint32_t *v_ptr = &x[index + j * m + n / 2];
+                uint32_t *y_ptr = &y[(index + j * m) << 1];
+
+                asm volatile(
+                    "vsetvli t0, %[vector_length], e32, m1\n"
+                
+                    // LOAD V, W:
+                    "vle32.v v2, (%[v])\n"
+                    "vle32.v v4, (%[w])\n"
+                    :
+                    : [v] "r"(v_ptr), [w] "r"(w_ptr), [vector_length] "r"(vector_length)
+                    : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7", "memory"
+                );
+
+
+                // BUTTERFLY:
+                mul_mod_v2v4_to_v3(mod, vector_length);                                 
+                    /*
+                    // 1) MUL MOD:      T = V * W   mod q
+                    // 1.1) MUL WIDE:
+                    "vmul.vv v1, v2, v4\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+                    "vmulhu.vv v2, v2, v4\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+                    // 1.2) BARRETT:
+                    // ROUND 1:
+                    "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                    "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                    "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                    "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                    "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                    "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                    // ROUND 2:
+                    "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                    "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                    "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                    "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                    "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                    "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                    "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                    "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                    // BARRETT SUBTRACTION:
+                    "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                    "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+                    // SHIFT RESULT ( su tmp = v11 ):
+                    "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                            // v0[i] = 0                             se v11[i] <= q-1                                      
+                    "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                            // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                    "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                            // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                    "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                            // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+                    */
+    
+                asm volatile(
+                    // LOAD U:
+                    "vle32.v v1, (%[u])\n"                  // FIN QUI: 
+                                                            // v3[i] = T = V * W   mod q
+                                                            // v1[i] = U
+
+                    // BUTTERFLY:
+                    // 2) ADD MOD:      r1 = u + t mod Q
+                    "vadd.vv v4, v1, v3\n"
+                    "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    "vsub.vx v5, v0, x0\n"
+                    "vand.vx v2, v5, %[q]\n" 
+                    "vsub.vv v2, v2, v4\n"
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+
+                    // BUTTERFLY:
+                    // SUB MOD:
+                    // 3) SUB MOD:
+                    "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+                    "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+                    "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+                    "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+                    "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+                                                    // v4[i] = R2 = U - T mod q
+                    :
+                    : [u] "r"(u_ptr), [v] "r"(v_ptr), [y] "r"(y_ptr), [w] "r"(w_ptr), [q] "r"(q), [vl] "r"(vector_length),
+                      [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+                    : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7", "memory"
+                );
+                    
+                    // STRIDED STORE (stride 2)
+                    strided_store_r1_r2_to_ram(y_ptr, vector_length);
+                    /*
+                    "li t1, 8\n"                    // stride = 2 * 4 byte
+                    "vsse32.v v2, (%[y]), t1\n"     // R1
+                    "addi t2, %[y], 4\n"
+                    "vsse32.v v4, (t2), t1\n"       // R2
+                    */    
+                       
+            }
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+
+    
+    // Se il risultato finale è in tmp, lo ricopio in output
+    if (x != output) {
+        for (size_t i = 0; i < n; i++) {
+            output[i] = x[i];
+        }
+    }                                                                   
+}
+
+
+
+
+
+void cve2_ntt_korn_lambiotte_store(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Parms *parms) {
+    uint32_t *x = output;
+    uint32_t *y = tmp;
+
+    const size_t p = n;
+    int m = 1;
+
+    uint32_t w;
+    Modulus *mod = parms->curr_modulus;
+    uint32_t q = mod->value;
+    uint32_t const_ratio_0 = parms->curr_modulus->const_ratio[0];
+    uint32_t const_ratio_1 = parms->curr_modulus->const_ratio[1];
+    uint32_t q_meno1 = q-1;
+    
+
+    
+    // COPIO "INPUT" IN "X":
+    asm volatile(
+        "mv t0, %[n]\n"              // t0 = elementi rimanenti
+
+        "1:\n"
+        "vsetvli t1, t0, e32, m1\n"  // t1 = vl
+        "vle32.v v0, (%[input])\n"   // v0     = input
+        "vse32.v v0, (%[output])\n"  // output = v0 
+
+        "slli t2, t1, 2\n"                  // byte = vl * 4
+        "add %[input], %[input], t2\n"      // input += vl*4
+        "add %[output], %[output], t2\n"    // x += vl*4
+        "sub t0, t0, t1\n"                  // n -= vl
+
+        "bnez t0, 1b\n"             // loop
+        : [input] "+r" (input), [output] "+r" (x)
+        : [n] "r" (n)
+        : "t0", "t1", "t2", "v0", "memory"
+    );
+    x = output;
+    y = tmp;
+
+
+    
+    // STAGE "A":
+    w = omegaTable[1];
+    for (size_t i = 0; i < p; i += 2 * vector_length) {
+
+        asm volatile(
+            "vsetvli t0, %[vector_lenght], e32, m1\n"
+
+            // LOAD V = x[i/2 + k + p/2]
+            "srai t5, %[i], 1\n"            // t5 = i / 2
+            "add  t5, t5, %[p_half]\n"      // t5 = p/2 + i/2
+            "slli t5, t5, 2\n"              // t5 = p/2 + i/2 * 4 byte
+            "add  t5, %[x], t5\n"           // t5 = & x[p/2 + i/2]
+            "vle32.v v2, (t5)\n"            // v2 = V = x[i/2+p/2, i/2+p/2 +1, i/2+p/2 +2, ..., i/2+p/2 +127]
+            
+
+            // BUTTERFLY:
+            // 1) MUL MOD:      T = V * W   mod q           
+            // 1.1) MUL WIDE:
+            "vmul.vx v1, v2, %[w]\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+            "vmulhu.vx v2, v2, %[w]\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+            // 1.2) BARRETT:
+            // ROUND 1:
+            "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+            "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+            "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+            "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+            "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+            "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+            // ROUND 2:
+            "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+            "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+            "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+            "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+            "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+            "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+            "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+            "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+            // BARRETT SUBTRACTION:
+            "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+            "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+            // SHIFT RESULT ( su tmp = v11 ):
+            "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                    // v0[i] = 0                             se v11[i] <= q-1                                      
+            "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                    // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+            "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                    // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+            "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                    // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+            
+            // LOAD U = x[i/2 + k]
+            "srai t4, %[i], 1\n"            // t4 = i / 2
+            "slli t4, t4, 2\n"              // t4 = (i / 2) * 4 byte
+            "add  t4, %[x], t4\n"           // t4 = & x[i / 2]
+            "vle32.v v1, (t4)\n"            // v1 = U = x[i/2, i/2+1, i/2+2, ..., i/2+127]
+
+                                            // FIN QUI:
+                                            // v3[i] = T = V * W   mod q
+                                            // v1[i] = U
+            
+            // BUTTERFLY:
+            // 2) ADD MOD:      r1 = u + t mod Q
+            "vadd.vv v4, v1, v3\n"
+            "vmsgtu.vx v0, v4, %[q_meno1]\n"
+            "vsub.vx v5, v0, x0\n"
+            "vand.vx v2, v5, %[q]\n" 
+            "vsub.vv v2, v2, v4\n"
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+
+            // BUTTERFLY:
+            // 3) SUB MOD:
+            "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+            "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+            "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+            "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+            "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+                                            // v4[i] = R2 = U - T mod q
+            :
+            : [x] "r"(x), [y] "r"(y), [i] "r"(i), [w] "r"(w), [vector_lenght] "r"(vector_length),
+              [q] "r"(q), [q_meno1] "r"(q_meno1), [p_half] "r"(p >> 1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+            : "t0", "t4", "t5", "v0","v1","v2","v3","v4","v5","memory"
+        );
+
+
+        strided_store_r1_r2_to_ram(&y[i], vector_length);               
+            /*
+            // STRIDED STORE (stride = 2)
+            "slli t6, %[i], 2\n"                // t6      = i * 4 byte
+            "add  t6, %[y], t6\n"               // t6      = & y[i]
+            "vsse32.v v2, (t6), %[stride]\n"    // y[i + 2k] = R1
+            "addi t6, t6, 4\n"
+            "vsse32.v v4, (t6), %[stride]\n"    // y[i + 1 + 2k] = R2
+            */   
+              
+    }
+    
+    // SWAP x <-> y
+    uint32_t *swap_tmp = x;
+    x = y;
+    y = swap_tmp;    
+                                          
+
+
+    
+    // STAGE "B":
+    m = 2;
+    while (m < vector_length) {
+
+        uint32_t w_vec[vector_length];
+        for (size_t k = 0; k < vector_length; k++) {
+            w_vec[k] = omegaTable[m + (k % m)];
+        }
+
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            int n_remaining = vector_length;
+            uint32_t *u_ptr = &x[i >> 1];
+            uint32_t *v_ptr = &x[(i >> 1) + (p >> 1)];
+            uint32_t *y_ptr = &y[i];
+            const uint32_t *w_ptr = w_vec;
+
+            asm volatile(
+                "vsetvli t0, %[vector_length], e32, m1\n"
+
+                // LOAD V, W:
+                "vle32.v v3, (%[v])\n"          // v3[i] = V
+                "vle32.v v4, (%[w])\n"          // v4[i]m= W
+
+
+                // BUTTERFLY:
+                //mul_mod_v3v4_to_v3(mod, vector_length);
+                // 1) MUL MOD:      T = V * W   mod q
+                // 1.1) MUL WIDE:
+                "vmul.vv v1, v3, v4\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+                "vmulhu.vv v2, v3, v4\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+                // 1.2) BARRETT:
+                // ROUND 1:
+                "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                // ROUND 2:
+                "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                // BARRETT SUBTRACTION:
+                "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+                // SHIFT RESULT ( su tmp = v11 ):
+                "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                        // v0[i] = 0                             se v11[i] <= q-1                                      
+                "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                        // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+                
+                // LOAD U
+                "vle32.v v1, (%[u])\n"                  // FIN QUI:
+                                                        // v3[i] = T  = V * W   mod q
+                                                        // v1[i] = U
+
+                // BUTTERFLY:
+                // 2) ADD MOD:      r1 = u + t mod Q
+                "vadd.vv v4, v1, v3\n"
+                "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                "vsub.vx v5, v0, x0\n"
+                "vand.vx v2, v5, %[q]\n" 
+                "vsub.vv v2, v2, v4\n"
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+
+                // BUTTERFLY:
+                // 3) SUB MOD:
+                "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+                "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+                "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+                "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+                "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+                                                // v4[i] = R2 = U - T mod q
+
+                //"sub %[rem], %[rem], t0\n"
+
+                : [u] "+r"(u_ptr), [v] "+r"(v_ptr), [w] "+r"(w_ptr), [y] "+r"(y_ptr)
+                : [q] "r"(q), [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1), [vector_length] "r"(vector_length), 
+                  [stride] "r"(8)   // stride 2 * 4 byte
+                : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7","memory"
+            );
+
+            // STORE:
+            strided_store_r1_r2_to_ram(y_ptr, vector_length);
+                /*
+                    "vsse32.v v2, (%[y]), %[stride]\n"
+                    "addi t2, %[y], 4\n"
+                    "vsse32.v v4, (t2), %[stride]\n"
+
+                    // AGGIORNAMENTO PUNTATORI:
+                    "slli t2, t0, 3\n"        // vl * 8 byte
+                    "slli t1, t0, 2\n"
+                    "add %[u], %[u], t1\n"
+                    "add %[v], %[v], t1\n"
+                    "add %[w], %[w], t1\n"
+                    "add %[y], %[y], t2\n"
+                    "sub %[rem], %[rem], t0\n"
+                    */                         
+            
+          
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+    
+
+
+    
+    // STAGE "C":
+    m = vector_length;
+    while (m < n) {
+        for (size_t i = 0; i < m / vector_length; i++) {
+            size_t index = i * vector_length;
+            const uint32_t *w_ptr = &omegaTable[index + m];
+
+            
+            for (size_t j = 0; j < n / (2 * m); j++) {
+                size_t n_remaining = vector_length;
+                uint32_t *u_ptr = &x[index + j * m];
+                uint32_t *v_ptr = &x[index + j * m + n / 2];
+                uint32_t *y_ptr = &y[(index + j * m) << 1];
+
+                asm volatile(
+                    "vsetvli t0, %[vl], e32, m1\n"
+                
+                    // LOAD V, W:
+                    "vle32.v v2, (%[v])\n"
+                    "vle32.v v4, (%[w])\n"
+                    
+
+
+                    // BUTTERFLY:
+                    //mul_mod_v2v4_to_v3(mod, vector_length);                                 
+                    // 1) MUL MOD:      T = V * W   mod q
+                    // 1.1) MUL WIDE:
+                    "vmul.vv v1, v2, v4\n"      // v1 = 32LSB( a*b )   diventa input_0 nella barett
+                    "vmulhu.vv v2, v2, v4\n"    // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+                    // 1.2) BARRETT:
+                    // ROUND 1:
+                    "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                    "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                    "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                    "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                    "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                    "vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                    // ROUND 2:
+                    "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                    "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                    "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                    "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                    "vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                    "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                    "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                    "vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                    // BARRETT SUBTRACTION:
+                    "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                    "vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+                    // SHIFT RESULT ( su tmp = v11 ):
+                    "vmsgtu.vx v0, v7, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                            // v0[i] = 0                             se v11[i] <= q-1                                      
+                    "vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                            // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                    "vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                            // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                    "vsub.vv v3, v2, v7\n"                  // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                            // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+                
+                    // LOAD U:
+                    "vle32.v v1, (%[u])\n"                  // FIN QUI: 
+                                                            // v3[i] = T = V * W   mod q
+                                                            // v1[i] = U
+
+                    // BUTTERFLY:
+                    // 2) ADD MOD:      r1 = u + t mod Q
+                    "vadd.vv v4, v1, v3\n"
+                    "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    "vsub.vx v5, v0, x0\n"
+                    "vand.vx v2, v5, %[q]\n" 
+                    "vsub.vv v2, v2, v4\n"
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+
+                    // BUTTERFLY:
+                    // SUB MOD:
+                    // 3) SUB MOD:
+                    "vmsgtu.vv v0, v3, v1\n"      // mask = T > U
+                    "vsub.vv  v4, v3, v1\n"       // v4 = U - T, perché la tua vsub è invertita
+                    "vsub.vx  v5, v0, x0\n"       // v5 = 0 - mask
+                    "vand.vx  v5, v5, %[q]\n"     // v5 = q se T > U, altrimenti 0
+                    "vadd.vv  v4, v4, v5\n"       // v4 = R2
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+                                                    // v4[i] = R2 = U - T mod q
+                    :
+                    : [u] "r"(u_ptr), [v] "r"(v_ptr), [y] "r"(y_ptr), [w] "r"(w_ptr), [q] "r"(q), [vl] "r"(vector_length),
+                      [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+                    : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7", "memory"
+                );
+
+                // STRIDED STORE (stride 2)
+                strided_store_r1_r2_to_ram(y_ptr, vector_length);
+                /*
+                    "li t1, 8\n"                    // stride = 2 * 4 byte
+                    "vsse32.v v2, (%[y]), t1\n"     // R1
+                    "addi t2, %[y], 4\n"
+                    "vsse32.v v4, (t2), t1\n"       // R2
+                    */    
+                       
+            }
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+
+    
+    // Se il risultato finale è in tmp, lo ricopio in output
+    if (x != output) {
+        for (size_t i = 0; i < n; i++) {
+            output[i] = x[i];
+        }
+    }                                                                   
+}
+
+/*
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+////                                                                                               ////
+////                                      ROOTS                                                    ////
+////                                                                                               ////
+///////////////////////////////////////////////////////////////////////////////////////////////////////
+// GENERAZIONE ROOTS: coerente col paper
+static uint32_t modexp_u32(uint32_t base, uint32_t exp, uint32_t mod)
+{
+    uint64_t result = 1;
+    uint64_t b = base;
+
+    while (exp > 0) {
+        if (exp & 1) {
+            result = (result * b) % mod;
+        }
+        b = (b * b) % mod;
+        exp >>= 1;
+    }
+
+    return (uint32_t)result;
+}
+static int factorize_u32(uint32_t x, uint32_t *factors, int max_factors)
+{
+    int count = 0;
+
+    if ((x % 2) == 0) {
+        factors[count++] = 2;
+        while ((x % 2) == 0) {
+            x /= 2;
+        }
+    }
+
+    for (uint32_t p = 3; p * p <= x; p += 2) {
+        if ((x % p) == 0) {
+            if (count >= max_factors) {
+                return -1;
+            }
+
+            factors[count++] = p;
+
+            while ((x % p) == 0) {
+                x /= p;
+            }
+        }
+    }
+
+    if (x > 1) {
+        if (count >= max_factors) {
+            return -1;
+        }
+
+        factors[count++] = x;
+    }
+
+    return count;
+}
+static uint32_t find_primitive_root_prime(uint32_t q)
+{
+    uint32_t factors[16];
+    int nfactors = factorize_u32(q - 1, factors, 16);
+
+    for (uint32_t g = 2; g < q; g++) {
+        int ok = 1;
+
+        for (int i = 0; i < nfactors; i++) {
+            if (modexp_u32(g, (q - 1) / factors[i], q) == 1) {
+                ok = 0;
+                break;
+            }
+        }
+
+        if (ok) {
+            return g;
+        }
+    }
+
+    return 0;
+}
+void generate_omegaTable_kl(uint32_t *omegaTable, size_t n, uint32_t q)
+{
+    //
+     // Formato Korn-Lambiotte:
+     //
+     // stage m = 1, 2, 4, ..., n/2
+     // j = 0 ... m-1
+     //
+     // omegaTable[m + j] = omega^(j * n / (2*m)) mod q
+     //
+     // dove omega è una radice primitiva n-esima modulo q.
+     //
+
+    if (((q - 1) % n) != 0) {
+        return;
+    }
+
+    uint32_t g = find_primitive_root_prime(q);
+
+    uint32_t omega = modexp_u32(g, (q - 1) / n, q);
+
+    omegaTable[0] = 1;
+
+    for (size_t m = 1; m < n; m <<= 1) {
+        size_t step = n / (2 * m);
+
+        for (size_t j = 0; j < m; j++) {
+            omegaTable[m + j] = modexp_u32(omega, j * step, q);
+        }
+    }
+}
+*/

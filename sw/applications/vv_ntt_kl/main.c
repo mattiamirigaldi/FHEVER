@@ -1,330 +1,327 @@
-// TRADUZIONE IN C DEL CODICE PRESENTE NELLA REPO GITHUB
-
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
-#include <time.h>
-#include <stdbool.h>
+#include <inttypes.h>
+#include "csr.h"
+#include "../../SEAL_embedded/lib/parameters.h"     // per Parms
+#include "../../SEAL_embedded/lib/ckks_common.h"    // per ckks_setup() 
+#include "../../SEAL_embedded/lib/ntt.h"            // per ntt_roots_initialize()
 
-#include "ntt-rvv.h"
+#include "kernels.h"
 
-#define RDCYCLE(var) __asm__ __volatile__("rdcycle %0" : "=r"(var))
 
-typedef unsigned __int128 uint128_t;
+// VALORI COPIATI DAL FILE: SEAL_EMEBEDDED >> lib >> modulus.c 
+static const uint32_t MOD_Q = 134012929; // MOD_Q = 134.012.929 (modulo primo)
+static const uint32_t CONST_RATIO_0 = 0x20;
+static const uint32_t CONST_RATIO_1 = 0xc84dfe5;
+static const uint32_t MAX_ZZ = 0xFFFFFFFF;
 
-uint64_t *input_scalar;
-uint64_t *input_test;
-uint64_t *rootOfUnityTable;
-uint64_t *rootOfUnityInverseTable;
-uint64_t *preconRootOfUnityTable;
-uint64_t *preconRootOfUnityInverseTable;
 
-uint32_t msb(uint32_t t)
-{
-    uint32_t r = 1;
 
-    while (t >>= 1)
-    {
-        r++;
-    }
-    return r;
-}
-
-uint64_t xorshift_state = 1;
-
-uint64_t generate_random_number_64_bits(void)
-{
-    uint64_t x = xorshift_state;
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    xorshift_state = x;
-    return x;
-}
-
-bool arrays_match(uint64_t *input_scalar, uint64_t *input_test, uint32_t p)
-{
-    for (uint32_t i = 0; i < p; i++)
-    {
-        if (input_scalar[i] != input_test[i])
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-/* Cooley-Tukey */
-void ntt_scalar(
-    const uint32_t p, uint32_t t, uint32_t logt, const uint64_t modulus, uint64_t *element,
-    const uint64_t *rootOfUnityTable, const uint64_t *preconRootOfUnityTable)
-{
-    uint32_t m;
-
-    for (m = 1; m < p; m <<= 1, t >>= 1, --logt)
-    {
-        uint32_t i;
-
-        for (i = 0; i < m; ++i)
-        {
-            uint64_t omega = rootOfUnityTable[i + m];
-            uint64_t preconOmega = preconRootOfUnityTable[i + m];
-            uint32_t j1, j2;
-
-            for (j1 = i << logt, j2 = j1 + t; j1 < j2; ++j1)
-            {
-                uint64_t omegaFactor = element[j1 + t];
-
-                uint64_t q = (uint64_t)(((uint128_t)omegaFactor * preconOmega) >> 64);
-
-                uint64_t mult1 = (uint64_t)(omegaFactor * omega);
-                uint64_t mult2 = (uint64_t)(q * modulus);
-                uint64_t loVal;
-                uint64_t aux2;
-
-                omegaFactor = (uint64_t)(mult1 - mult2);
-                if (omegaFactor >= modulus)
-                {
-                    omegaFactor -= modulus;
-                }
-
-                loVal = element[j1];
-
-                aux2 = loVal + omegaFactor;
-                if (aux2 >= modulus)
-                {
-                    aux2 -= modulus;
-                }
-                element[j1] = aux2;
-
-                aux2 = loVal - omegaFactor;
-                if (aux2 >= modulus)
-                {
-                    aux2 += modulus;
-                }
-                element[j1 + t] = aux2;
+// ATTENZIONE: la ntt_inpl di seal vuole che i dati in ingresso siano ridotti mod Q 
+// quindi i valori di input devono essere strettamente minori di Q, altrimenti i risultati non saranno corretti
+void generate_vecs(uint32_t *input, int n, int testnum) {
+    switch (testnum) {
+        case 0: 
+            for(int i = 0; i < n; i++) {
+                input[i] = 0;
             }
-        }
-    }
-}
-
-/* Gentleman-Sande */
-void intt_scalar(
-    const uint32_t p, const uint64_t modulus, uint64_t *element, const uint64_t *rootOfUnityInverseTable,
-    const uint64_t *preconRootOfUnityInverseTable, const uint64_t cycloOrderInv, const uint64_t preconCycloOrderInv)
-{
-    uint32_t i;
-
-    for (i = 0; i < p; i += 2)
-    {
-        uint64_t omega = rootOfUnityInverseTable[(i + p) >> 1];
-        uint64_t preconOmega = preconRootOfUnityInverseTable[(i + p) >> 1];
-        uint64_t omegaFactor = element[i + 1];
-        uint64_t loVal = element[i];
-        uint64_t aux2;
-        uint64_t q;
-        uint64_t mult1;
-        uint64_t mult2;
-
-        aux2 = loVal + omegaFactor;
-        if (aux2 >= modulus)
-        {
-            aux2 -= modulus;
-        }
-
-        q = (uint64_t)(((uint128_t)aux2 * preconCycloOrderInv) >> 64);
-
-        mult1 = (uint64_t)(aux2 * cycloOrderInv);
-        mult2 = (uint64_t)(q * modulus);
-        aux2 = (uint64_t)(mult1 - mult2);
-        if (aux2 >= modulus)
-        {
-            aux2 -= modulus;
-        }
-
-        element[i] = aux2;
-
-        aux2 = loVal - omegaFactor;
-        if (aux2 >= modulus)
-        {
-            aux2 += modulus;
-        }
-
-        q = (uint64_t)(((uint128_t)aux2 * preconOmega) >> 64);
-
-        mult1 = (uint64_t)(aux2 * omega);
-        mult2 = (uint64_t)(q * modulus);
-        aux2 = (uint64_t)(mult1 - mult2);
-        if (aux2 >= modulus)
-        {
-            aux2 -= modulus;
-        }
-
-        q = (uint64_t)(((uint128_t)aux2 * preconCycloOrderInv) >> 64);
-
-        mult1 = (uint64_t)(aux2 * cycloOrderInv);
-        mult2 = (uint64_t)(q * modulus);
-        aux2 = (uint64_t)(mult1 - mult2);
-        if (aux2 >= modulus)
-        {
-            aux2 -= modulus;
-        }
-
-        element[i + 1] = aux2;
-    }
-
-    {
-        uint32_t m, t, logt;
-
-        for (m = p >> 2, t = 2, logt = 2; m >= 1; m >>= 1, t <<= 1, ++logt)
-        {
-            for (i = 0; i < m; ++i)
-            {
-                uint64_t omega = rootOfUnityInverseTable[i + m];
-                uint64_t preconOmega = preconRootOfUnityInverseTable[i + m];
-                uint32_t j1, j2;
-
-                for (j1 = i << logt, j2 = j1 + t; j1 < j2; ++j1)
-                {
-                    uint64_t hiVal = element[j1 + t];
-                    uint64_t loVal = element[j1];
-                    uint64_t aux2;
-                    uint64_t q;
-                    uint64_t mult1;
-                    uint64_t mult2;
-
-                    aux2 = loVal + hiVal;
-                    if (aux2 >= modulus)
-                    {
-                        aux2 -= modulus;
-                    }
-
-                    element[j1] = aux2;
-
-                    aux2 = loVal - hiVal;
-                    if (aux2 >= modulus)
-                    {
-                        aux2 += modulus;
-                    }
-
-                    q = (uint64_t)(((uint128_t)aux2 * preconOmega) >> 64);
-
-                    mult1 = (uint64_t)(aux2 * omega);
-                    mult2 = (uint64_t)(q * modulus);
-                    aux2 = (uint64_t)(mult1 - mult2);
-                    if (aux2 >= modulus)
-                    {
-                        aux2 -= modulus;
-                    }
-
-                    element[j1 + t] = aux2;
-                }
+            break;
+        case 1: 
+            for(int i = 0; i < n; i++) {
+                input[i] = 1;
             }
-
-            if (m == 1)
-            {
-                break;
+            break;
+        case 2: 
+            for(int i = 0; i < n; i++) {
+                input[i] = MOD_Q-1;
             }
+            break;
+        case 3: 
+            for(int i = 0; i < n; i++) {
+                input[i] = MOD_Q >> 1;
+            }
+            break;
+        case 4: 
+            for(int i = 0; i < n; i++) {
+                input[i] = MOD_Q >> 2;
+            }
+            break;
+        case 5: 
+            for(int i = 0; i < n; i++) {
+                input[i] = MOD_Q >> 3;
+            }
+            break;
+        case 6: 
+            for(int i = 0; i < n; i++) {
+                input[i] = MOD_Q >> 4;
+            }
+            break;
+        case 7: 
+            for(int i = 0; i < n; i++) {
+                //input[i] = MOD_Q - 100; // random
+                input[i] = MOD_Q - i; // random
+            }
+            break;
+        default: break;
+    }    
+}
+
+void copy_vec(uint32_t *source, uint32_t *dest, int n_runtime) {
+    for(int i = 0; i < n_runtime; i++) {
+        dest[i] = source[i];
+    }
+}
+
+
+
+
+void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
+    for(int i = 0; i < n; i++) {
+        if (a[i] != a_ref[i]) {
+            printf("Errore alla posizione %d: \n got   =%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            return;
+        }
+    }
+    printf("Test superato!\n");
+}
+
+
+
+void compare_vecs_bool(uint32_t *a, uint32_t *a_ref, uint8_t *differences, int n) {
+    for(int i = 0; i < n; i++) {
+        differences[i]=0;           // nel mentre lo inizializzo a 0
+        if (a[i] != a_ref[i]) {
+            differences[i]=1;       // se diversi forzo a 1
         }
     }
 }
 
-void test_ntt_wrapper(const uint32_t p, const uint64_t modulus)
+
+
+
+int main(int argc, char *argv[])
 {
-    const uint32_t t = p >> 1;
-    const uint32_t logt = msb(t);
+    
+    Parms parms;
+    
+    
+    // ALLOCAZIONE DINAMICA DEI VETTORI (che quindi vanno nel heap):
+    // dato che le ntt sono in-place si ha che non posso passargli direttamente "input" 
+    // ma devo prima copiare "input" in "vec_seal" e in "vec_cve2"
+    uint16_t *index_map   = (uint16_t *) malloc(N * sizeof(uint16_t));   
+    uint32_t *ntt_roots   = (uint32_t *) malloc(N * sizeof(uint32_t));   
+    uint32_t *input       = (uint32_t *) malloc(N * sizeof(uint32_t));   
 
-    for (uint32_t i = 0; i < p; i++)
-    {
-        input_scalar[i] = generate_random_number_64_bits() % modulus;
-        input_test[i] = input_scalar[i];
 
-        rootOfUnityTable[i] = generate_random_number_64_bits() % modulus;
-        preconRootOfUnityTable[i] = generate_random_number_64_bits() % modulus;
+    uint32_t *vec_seal    = (uint32_t *) malloc(N * sizeof(uint32_t));    
+    
+    
+
+
+    uint32_t *x             = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *y             = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *tmp           = (uint32_t *) malloc(N * sizeof(uint32_t));
+    //uint32_t *omegaTable_kl = (uint32_t *) malloc(N * sizeof(uint32_t));
+
+    //uint32_t *x_seal        = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *y_seal        = (uint32_t *) malloc(N * sizeof(uint32_t));
+    //uint32_t *tmp_seal      = (uint32_t *) malloc(N * sizeof(uint32_t));
+    //uint32_t *x_cve2_m1     = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *y_cve2_m1       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *y_cve2_store_m1 = (uint32_t *) malloc(N * sizeof(uint32_t));
+    //uint32_t *tmp_cve2_m1   = (uint32_t *) malloc(N * sizeof(uint32_t));
+    
+    
+    
+
+    
+    
+    
+    
+    // ALLOCAZIONE VARIABILI PER CYCLES:
+    uint32_t cycles_seal_before, cycles_seal_after;
+    uint32_t cycles_kl_before, cycles_kl_after;
+    uint32_t cycles_kl_seal_before, cycles_kl_seal_after;
+    uint32_t cycles_cve2_before, cycles_cve2_after;
+    uint32_t cycles_cve2_store_before, cycles_cve2_store_after;
+    
+
+    
+    // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
+    if (index_map == NULL || ntt_roots == NULL || input == NULL || vec_seal == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (x == NULL || y == NULL || tmp == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (y_seal == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (y_cve2_m1 == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (y_cve2_store_m1 == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
     }
 
-    {
-        uint64_t start_cycles, end_cycles;
-        uint64_t cycles_scalar, cycles_vector;
+    
+   
+   
+    
+    
 
-        ntt_scalar(p, t, logt, modulus, input_scalar, rootOfUnityTable, preconRootOfUnityTable);
-        RDCYCLE(start_cycles);
-        ntt_scalar(p, t, logt, modulus, input_scalar, rootOfUnityTable, preconRootOfUnityTable);
-        RDCYCLE(end_cycles);
-        cycles_scalar = end_cycles - start_cycles;
 
-        ntt_korn_lambiote_vector(p, t, logt, modulus, input_test, rootOfUnityTable, preconRootOfUnityTable);
-        RDCYCLE(start_cycles);
-        ntt_korn_lambiote_vector(p, t, logt, modulus, input_test, rootOfUnityTable, preconRootOfUnityTable);
-        RDCYCLE(end_cycles);
-        cycles_vector = end_cycles - start_cycles;
+    CSR_CLEAR_BITS(CSR_REG_MCOUNTINHIBIT, 0x1);         // ENABLE MCYCLE CSR
+    CSR_WRITE(CSR_REG_MCYCLE, 0);                       // RESET CONTATORE
 
-        printf("scalar: %lu, vector: %lu cycles\n", cycles_scalar, cycles_vector);
+
+    // TEST
+    volatile int n_runtime = N;
+    volatile uint32_t q = MOD_Q;
+
+    
+    volatile int nprimes;
+    switch (n_runtime) {
+        case 1024: 
+            nprimes = 1;
+            break;
+        case 2048: 
+            nprimes = 1;
+            break;
+        case 4096: 
+            nprimes = 3;
+            break;
+        default:
+            printf("N non supportato. Scegliere tra 1024, 2048 o 4096.\n");
+            return EXIT_FAILURE;
     }
-}
+    
 
-void test_intt_wrapper(const uint32_t p, const uint64_t modulus)
-{
-    uint64_t cycloOrderInv = generate_random_number_64_bits() % modulus;
-    uint64_t preconCycloOrderInv = generate_random_number_64_bits() % modulus;
+    
+    // ROOTS INITIALIZATION:
+    ckks_setup(n_runtime, nprimes, index_map, &parms);
+    ntt_roots_initialize(&parms, ntt_roots);
+    //generate_omegaTable_kl(omegaTable_kl, n_runtime, q);
 
-    for (uint32_t i = 0; i < p; i++)
-    {
-        input_scalar[i] = generate_random_number_64_bits() % modulus;
-        input_test[i] = input_scalar[i];
+    
+    for (int testnum = 0; testnum < 8; testnum ++){ 
+        printf("---------- Test %d, N = %d----------\n", testnum, N);
 
-        rootOfUnityInverseTable[i] = generate_random_number_64_bits() % modulus;
-        preconRootOfUnityInverseTable[i] = generate_random_number_64_bits() % modulus;
+        // Genero i vettori di input:
+        generate_vecs(input, n_runtime, testnum);
+        
+
+        // NTT COOLEY TUKEY SEAL:       CAPIRE PERCHè PRODUCE RISULTATI DIVERSI DA KL
+        // Copio "input" in "vec_seal":
+        copy_vec(input, vec_seal, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
+        // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
+        profile_SEAL_ntt_inpl(&parms, ntt_roots, vec_seal);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);          // LETTURA CSR
+        
+        
+
+        // NTT KORN LAMBIOTTE SCALARE:
+        // Copio "input" in "x":
+        copy_vec(input, x, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_kl_before);
+        ntt_korn_lambiotte(x, y, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, q);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_kl_after);
+        
+
+        // NTT KORN LAMBIOTTE SCALARE CON SOTTOFUNZIONI SEAL:
+        // Copio "input" in "x":
+        copy_vec(input, x, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_before);
+        ntt_korn_lambiotte_seal(x, y_seal, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_after);
+        compare_vecs(y_seal, y, n_runtime);
+        compare_vecs(y_seal, vec_seal, n_runtime);
+        
+
+
+
+
+        //////////////////////
+        ////      M1      ////
+        //////////////////////
+        // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
+        copy_vec(input, x, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);
+        cve2_ntt_korn_lambiotte_mul_mod(x, y_cve2_m1, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, &parms);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);
+        // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
+        compare_vecs(y, y_cve2_m1, n_runtime);
+
+
+         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
+        copy_vec(input, x, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_before);
+        cve2_ntt_korn_lambiotte_store(x, y_cve2_store_m1, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, &parms);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_after);
+        // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
+        compare_vecs(y, y_cve2_store_m1, n_runtime);
+        
+        /*
+        // Copio "input" in "x":
+        copy_vec(input, x, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);
+        cve2_ntt_korn_lambiotte(x, y_cve2_m1, tmp, n_runtime, VECTOR_LENGTH, omegaTable_kl, &parms);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);
+        // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
+        compare_vecs(y, y_cve2_m1, n_runtime);
+        compare_vecs(x, x, n_runtime);
+        */        
+
+        
+    
+
+
+        //////////////////////
+        ////      M4      ////
+        //////////////////////
+        /*
+        // Copio "input" in "vec_cve2_m4":
+        copy_vec(input, vec_cve2_m4, n_runtime);    
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
+        // Chiamo la funzione da testare:
+        cve2_ntt_ct_m4(&parms, ntt_roots, vec_cve2_m4);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
+        // Verifico che il risultato sia corretto:
+        compare_vecs(vec_cve2_m4, vec_seal, n_runtime);
+        */
+
+
+
+
+        printf("TEST:%d - CL                         CYCLES:%d\n", testnum, cycles_seal_after               - cycles_seal_before);
+        printf("TEST:%d - KL                         CYCLES:%d\n", testnum, cycles_kl_after                 - cycles_kl_before);
+        printf("TEST:%d - KL SEAL                    CYCLES:%d\n", testnum, cycles_kl_seal_after            - cycles_kl_seal_before);
+        printf("TEST:%d - KL CVE2 MUL SCALARE (m1)   CYCLES:%d\n", testnum, cycles_cve2_after               - cycles_cve2_before);
+        printf("TEST:%d - KL CVE2 STORE SCALARE (m1) CYCLES:%d\n", testnum, cycles_cve2_store_after         - cycles_cve2_store_before);
+        //printf("TEST:%d - CVE2 (m4)      CYCLES:%d\n", testnum, cycles_cve2_4mul_after          - cycles_cve2_4mul_before);
     }
+    
+    
+    
+    // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
+    free(index_map);
+    free(ntt_roots);
+    free(input);
+    free(vec_seal);
+    free(x);
+    free(y);
+    free(tmp);
+    free(y_seal);
+    free(y_cve2_m1);
+    free(y_cve2_store_m1);
 
-    {
-        uint64_t start_cycles, end_cycles;
-        uint64_t cycles_scalar, cycles_vector;
 
-        intt_scalar(p, modulus, input_scalar, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
-        RDCYCLE(start_cycles);
-        intt_scalar(p, modulus, input_scalar, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
-        RDCYCLE(end_cycles);
-        cycles_scalar = end_cycles - start_cycles;
-
-        intt_pease_vector_mulh(p, modulus, input_test, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
-        RDCYCLE(start_cycles);
-        intt_pease_vector_mulh(p, modulus, input_test, rootOfUnityInverseTable, preconRootOfUnityInverseTable, cycloOrderInv, preconCycloOrderInv);
-        RDCYCLE(end_cycles);
-        cycles_vector = end_cycles - start_cycles;
-
-        printf("scalar: %lu, vector: %lu cycles\n", cycles_scalar, cycles_vector);
-    }
-}
-
-int main(void)
-{
-    const uint64_t modulus = 10023405405ULL;
-    const uint32_t p = 1024U;
-
-    uint32_t max_gvl = __builtin_epi_vsetvl(p, __epi_e64, __epi_m1);
-    (void)max_gvl;
-
-    input_scalar = (uint64_t *)malloc(sizeof(uint64_t) * p);
-    input_test = (uint64_t *)malloc(sizeof(uint64_t) * p);
-    rootOfUnityTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
-    rootOfUnityInverseTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
-    preconRootOfUnityTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
-    preconRootOfUnityInverseTable = (uint64_t *)malloc(sizeof(uint64_t) * p);
-
-    printf("p: %u\n", p);
-
-    test_ntt_wrapper(p, modulus);
-    test_intt_wrapper(p, modulus);
-
-    free(input_scalar);
-    free(input_test);
-    free(rootOfUnityTable);
-    free(rootOfUnityInverseTable);
-    free(preconRootOfUnityTable);
-    free(preconRootOfUnityInverseTable);
-
-    return 0;
+    return EXIT_SUCCESS;
 }

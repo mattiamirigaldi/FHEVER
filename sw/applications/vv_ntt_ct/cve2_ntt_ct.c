@@ -20,8 +20,7 @@
 
 
 
-__attribute__((noinline)) void profile_SEAL_ntt_inpl(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec)
-{
+__attribute__((noinline)) void profile_SEAL_ntt_inpl(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec) {
     ntt_inpl(parms, ntt_roots, vec);
     return;
 }
@@ -32,8 +31,7 @@ __attribute__((noinline)) void profile_SEAL_ntt_inpl(const Parms *parms, const u
 // TOGLI:
 // const uint32_t *ntt_roots_ptr = ntt_roots;  // puntatore alla RAM del vettore input                         
 // const uint32_t *vec_ptr = vec;              // puntatore alla RAM del vettore input 
-void cve2_ntt_ct(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec)
-{
+void cve2_ntt_ct(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec) {
     int n                  = parms->coeff_count;               // n_rimanenti = n = coeff_count  
     int logn               = parms->logn;                      // logn        = log2(n)
     uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
@@ -193,8 +191,7 @@ void cve2_ntt_ct(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec)
 
 
 
-void cve2_ntt_ct_bar_seal(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v)
-{
+void cve2_ntt_ct_bar_seal(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v) {
     int n                  = parms->coeff_count;               // n_rimanenti = n = coeff_count  
     int logn               = parms->logn;                      // logn        = log2(n)
     uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
@@ -489,8 +486,7 @@ void cve2_ntt_ct_m4(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec
 
 
 
-void cve2_ntt_ct_bar_seal_m4(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v)
-{
+void cve2_ntt_ct_bar_seal_m4(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v) {
     int n                  = parms->coeff_count;               // n_rimanenti = n = coeff_count  
     int logn               = parms->logn;                      // logn        = log2(n)
     uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
@@ -732,9 +728,6 @@ CVE2_NOINLINE void cve2_strided_load(uint32_t *start_addr, uint32_t *u_gathered,
 
 
 
-
-
-
 // SERVE STORE PERCHE' LAVORANDO SU PIU' GRUPPI ADESSO HO:
 // VETTORE U_finale = contiene risultati di tutte le add_mod dei vari gruppi = add, add, add, add, ...
 // VETTORE V_finale = contiene risultati di tutte le sub_mod dei vari grupp  = sub, sub, sub, sub, ...
@@ -751,13 +744,6 @@ CVE2_NOINLINE void cve2_scatter_store(uint32_t *restrict vec, uint32_t *restrict
         }
     }
 }
-
-
-
-
-
-
-
 
 
 
@@ -829,7 +815,6 @@ CVE2_NOINLINE void cve2_kernel_start(Modulus *restrict mod, uint32_t q, uint32_t
     
     
     
-     
     /* VERSIONE LENTA: risultato della mul_mod viene salvato direttamente in VRF (con operaz scalari) 
     int n_rimanenti = tt;
 
@@ -1493,6 +1478,7 @@ CVE2_NOINLINE void cve2_kernel_end(int n_half, Modulus *restrict mod, uint32_t q
 
     return;
 
+
     /* VERSIONE ORIGINALE: risultato della mul_mod viene salvato in RAM (più lento: 478011 cycles)
     uint32_t *restrict vec_even_ptr = &vec[0];   // vec[0], vec[2], vec[4], ...
     uint32_t *restrict vec_odd_ptr  = &vec[1];   // vec[1], vec[3], vec[5], ...
@@ -1649,8 +1635,7 @@ void cve2_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t 
             
                     
 
-            /*
-            // FUNZIONA: versione originale (538431 cycles)
+            /* FUNZIONA: versione originale (538431 cycles)
             // - FACCIO GATHER LOAD DA RAM vs RAM
             // - APPLICO kernel_middle_2 (load da RAM vs VRF, lavoro, store in VRF)
             // - FACCIO SCATTER STORE DA VRF vs RAM
@@ -1673,8 +1658,7 @@ void cve2_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t 
             cve2_scatter_store(vec, u_gathered, v_gathered, h, tt);
             */
 
-            /*
-            // FUNZIONA: versione alternativa
+            /* FUNZIONA: versione alternativa
             cve2_gather_load(vec, u_gathered, v_gathered, ntt_roots, ntt_roots_gathered, n_groups, tt, h);
             cve2_kernel_middle_2(parms, ntt_roots_gathered, vec, v, u_gathered, v_gathered);
             cve2_scatter_store(vec, u_gathered, v_gathered, h, tt);
@@ -1689,8 +1673,7 @@ void cve2_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t 
 ////////////////////
 //    FULL VRF    //
 ////////////////////
-CVE2_NOINLINE void cve2_copy_vrf_to_ram(uint32_t *restrict dst_ram, const uint32_t *restrict src_vrf, int n)
-{
+CVE2_NOINLINE void cve2_copy_vrf_to_ram(uint32_t *restrict dst_ram, const uint32_t *restrict src_vrf, int n) {
     int n_rimanenti = n;
 
     asm volatile(
@@ -1719,8 +1702,7 @@ CVE2_NOINLINE void cve2_copy_vrf_to_ram(uint32_t *restrict dst_ram, const uint32
     );
 }
 
-CVE2_NOINLINE void cve2_copy_ram_to_vrf(uint32_t *restrict dst_vrf, const uint32_t *restrict src_ram, int n)
-{
+CVE2_NOINLINE void cve2_copy_ram_to_vrf(uint32_t *restrict dst_vrf, const uint32_t *restrict src_ram, int n) {
     int n_rimanenti = n;
 
     asm volatile(
@@ -1749,8 +1731,7 @@ CVE2_NOINLINE void cve2_copy_ram_to_vrf(uint32_t *restrict dst_vrf, const uint32
     );
 }
 
-CVE2_NOINLINE void cve2_ntt_full_vrf_only(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec)
-{
+CVE2_NOINLINE void cve2_ntt_full_vrf_only(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec) {
     int n    = parms->coeff_count;
     int logn = parms->logn;
 
@@ -1787,8 +1768,7 @@ CVE2_NOINLINE void cve2_ntt_full_vrf_only(const Parms *parms, const uint32_t *re
     cve2_copy_vrf_to_ram(vec, vec_vrf, n);
 }
 
-CVE2_NOINLINE int cve2_gather_load_vrf_from_vrf(uint32_t *restrict vec_vrf, const uint32_t *restrict ntt_roots, int j_start, int tt, int h, Modulus *restrict mod, int vreg_u, int vreg_v)
-{
+CVE2_NOINLINE int cve2_gather_load_vrf_from_vrf(uint32_t *restrict vec_vrf, const uint32_t *restrict ntt_roots, int j_start, int tt, int h, Modulus *restrict mod, int vreg_u, int vreg_v) {
     volatile uint32_t *restrict vrf_u = VRF_REG_ADDR(vreg_u);
     volatile uint32_t *restrict vrf_v = VRF_REG_ADDR(vreg_v);
 
@@ -1828,8 +1808,7 @@ CVE2_NOINLINE int cve2_gather_load_vrf_from_vrf(uint32_t *restrict vec_vrf, cons
     return groups_now * tt;
 }
 
-CVE2_NOINLINE void cve2_kernel_middle_2_vrf_to_vrf(int vl,uint32_t q, uint32_t q_meno1,uint32_t *restrict vec_vrf, int j_start, int tt)
-{
+CVE2_NOINLINE void cve2_kernel_middle_2_vrf_to_vrf(int vl,uint32_t q, uint32_t q_meno1,uint32_t *restrict vec_vrf, int j_start, int tt) {
     volatile uint32_t *restrict vrf_u = VRF_REG_ADDR(1);
     volatile uint32_t *restrict vrf_v = VRF_REG_ADDR(3);
 
@@ -1919,8 +1898,7 @@ CVE2_NOINLINE void cve2_kernel_middle_2_vrf_to_vrf(int vl,uint32_t q, uint32_t q
 }
 
 
-CVE2_NOINLINE void cve2_ntt_full_vrf(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec)
-{
+CVE2_NOINLINE void cve2_ntt_full_vrf(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec) {
     int n    = parms->coeff_count;
     int logn = parms->logn;
 
