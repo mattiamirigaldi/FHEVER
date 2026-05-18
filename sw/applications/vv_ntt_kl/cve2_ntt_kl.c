@@ -2551,7 +2551,54 @@ void ntt_korn_lambiotte_seal_3output(const uint32_t *input, uint32_t *output, ui
     }
 }
 
-void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Modulus *mod, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC) {
+
+static inline uint32_t mul_mod_shoup_scalare_3output(uint32_t x, uint32_t w, uint32_t w_shoup, uint32_t q,  uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2) {
+    uint32_t x0 = x & 0xFFFFu;
+    uint32_t x1 = x >> 16;
+    uint32_t s0 = w_shoup & 0xFFFFu;
+    uint32_t s1 = w_shoup >> 16;
+    uint32_t p0 = x0 * s0;
+    uint32_t p1 = x0 * s1;
+    uint32_t p2 = x1 * s0;
+    uint32_t p3 = x1 * s1;
+    uint32_t carry = (p0 >> 16) + (p1 & 0xFFFFu) + (p2 & 0xFFFFu);
+    uint32_t qhat = p3 + (p1 >> 16) + (p2 >> 16) + (carry >> 16);
+    //uint32_t qhat = (uint32_t)(((uint64_t)x * (uint64_t)w_shoup) >> 32);
+
+    uint32_t y1 = x * w;
+    uint32_t y2 = qhat * q;
+    uint32_t z = y1 - y2;
+    if (z >= q) {
+        z -= q;
+    }
+    // DEBUG:
+    *out_v = x,
+    *out_wshoup = w_shoup;
+    *out_qhat = qhat;
+    *out_y1 = y1;
+    *out_y2 = y2;
+
+    return z;
+}
+static inline void butterfly_kl_shoup_3output(uint32_t u, uint32_t v, uint32_t w, uint32_t w_shoup, const Modulus *mod, uint32_t *r1, uint32_t *r2,  uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2) {
+    uint32_t q = mod->value;
+    uint32_t t = mul_mod_shoup_scalare_3output(v, w, w_shoup, q, out_v, out_wshoup, out_qhat, out_y1, out_y2);
+    // IF PER DEBUG PER CAPIRE SE MUL MOD SHOUP PRODUCE VALORI NEL RANGE [0; q)
+    /*
+    if (t >= q) {
+        uint32_t qhat = (uint32_t)(((uint64_t)v * (uint64_t)w_shoup) >> 32);
+        uint32_t y1 = (uint32_t)((uint64_t)v * (uint64_t)w);
+        uint32_t y2 = (uint32_t)((uint64_t)qhat * (uint64_t)q);
+        uint32_t z  = y1 - y2;
+        printf("ERRORE T\n");
+        printf("v=%u w=%u w_shoup=%u q=%u\n", v, w, w_shoup, q);
+        printf("qhat=%u y1=%u y2=%u z=%u t=%u\n", qhat, y1, y2, z, t);
+        while (1);
+    } */
+    *r1 = add_mod(u, t, mod);
+    *r2 = sub_mod(u, t, mod);    
+}
+void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Modulus *mod, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC, uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2) {
     uint32_t *x = output;
     uint32_t *y = tmp;
     const size_t p = n;
@@ -2589,6 +2636,12 @@ void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, u
     }
 
     // STAGE B
+    // DEBUG:
+    uint32_t *v_debug_ptr = out_v;
+    uint32_t *wshoup_debug_ptr = out_wshoup;
+    uint32_t *qhat_ptr = out_qhat;
+    uint32_t *y1_ptr = out_y1;
+    uint32_t *y2_ptr = out_y2;
     while (m < vector_length && m < p) {
         for (size_t i = 0; i < p; i += 2 * vector_length) {
             for (size_t lane = 0; lane < vector_length; lane++) {
@@ -2604,7 +2657,14 @@ void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, u
 
 
                 uint32_t r1, r2;
-                butterfly_kl_shoup(x[in_u], x[in_v], w, ws, mod, &r1, &r2);
+                butterfly_kl_shoup_3output(x[in_u], x[in_v], w, ws, mod, &r1, &r2, v_debug_ptr, wshoup_debug_ptr, qhat_ptr, y1_ptr, y2_ptr);
+                // DEBUG:
+                v_debug_ptr++;
+                wshoup_debug_ptr++;
+                qhat_ptr++;
+                y1_ptr++;
+                y2_ptr++;   // FINE DEBUG
+
                 y[out_r]     = r1;
                 y[out_r + 1] = r2;
             }
@@ -2640,7 +2700,6 @@ void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, u
 
                     uint32_t r1, r2;
                     butterfly_kl_shoup(x[in_u], x[in_v], w, ws, mod, &r1, &r2);
-
                     y[out_r]     = r1;
                     y[out_r + 1] = r2;
                 }
@@ -2665,7 +2724,7 @@ void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, u
     }
 }
 
-void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC) {
+void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC, uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2) {
     uint32_t *x = output;
     uint32_t *y = tmp;
 
@@ -2679,7 +2738,6 @@ void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *outp
     uint32_t const_ratio_1 = parms->curr_modulus->const_ratio[1];
     uint32_t q_meno1 = q-1;
     
-
     
     // COPIO "INPUT" IN "X":
     asm volatile(
@@ -2798,6 +2856,12 @@ void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *outp
 
     
     // STAGE "B":
+    //DEBUG:
+    uint32_t *v_debug_ptr       = out_v;
+    uint32_t *wshoup_debug_ptr  = out_wshoup;
+    uint32_t *qhat_ptr          = out_qhat;
+    uint32_t *y1_ptr            = out_y1;
+    uint32_t *y2_ptr            = out_y2;
     m = 2;
     while (m < vector_length) {
 
@@ -2831,6 +2895,18 @@ void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *outp
                 "vmulhu.vv v7, v2, v6\n"             // v7 = qhat = high32(V * W_shoup)
                 "vmul.vv   v3, v2, v4\n"             // v3 = y1   = low32(V * W)
                 "vmul.vx   v8, v7, %[q]\n"           // v8 = y2   = low32(qhat * q)
+                // DEBUG salvataggio debug:
+                "vse32.v v2, (%[out_v])\n"
+                "vse32.v v6, (%[out_wshoup])\n"
+                "vse32.v v7, (%[out_qhat])\n"
+                "vse32.v v3, (%[out_y1])\n"
+                "vse32.v v8, (%[out_y2])\n"
+                "slli t2, t0, 2\n"
+                "add %[out_v], %[out_v], t2\n"
+                "add %[out_wshoup], %[out_wshoup], t2\n"
+                "add %[out_qhat], %[out_qhat], t2\n"
+                "add %[out_y1], %[out_y1], t2\n"
+                "add %[out_y2], %[out_y2], t2\n"
                 // z = y1 - y2
                 "vsub.vv   v3, v8, v3\n"             // v3 = z = y1 - y2
                 // if (z >= q) z -= q
@@ -2880,7 +2956,7 @@ void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *outp
                                                 // v2[i] = R1 = U + T mod q
                                                 // v4[i] = R2 = U - T mod q
 
-                : [u] "+r"(u_ptr), [v] "+r"(v_ptr), [w] "+r"(w_ptr), [w_shoup] "+r"(w_shoup_ptr), [y] "+r"(y_ptr)
+                : [u] "+r"(u_ptr), [v] "+r"(v_ptr), [w] "+r"(w_ptr), [w_shoup] "+r"(w_shoup_ptr), [y] "+r"(y_ptr), [out_v] "+r"(v_debug_ptr), [out_wshoup] "+r"(wshoup_debug_ptr), [out_qhat] "+r"(qhat_ptr),  [out_y1] "+r"(y1_ptr), [out_y2] "+r"(y2_ptr)
                 : [q] "r"(q), [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1), [vector_length] "r"(vector_length), 
                   [stride] "r"(8)   // stride 2 * 4 byte
                 : "t0", "t1", "t2", "v0","v1","v2","v3","v4","v5","v6","v7","v8","v9","v10","v11","memory"

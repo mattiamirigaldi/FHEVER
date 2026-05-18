@@ -132,15 +132,33 @@ int main(int argc, char *argv[])
     uint32_t *y_cve2_mul_m1_3round = (uint32_t *) malloc(N * sizeof(uint32_t));
     */   
     uint32_t *ntt_roots_shoup       = (uint32_t *) malloc(N * sizeof(uint32_t));
-    uint32_t *y_cve2_shoup_m1       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *tmp2           = (uint32_t *) malloc(N * sizeof(uint32_t));
 
+    uint32_t *y_cve2_shoup          = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageA       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageB       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageC       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageA_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageB_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageC_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *out_v       = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_wshoup  = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_qhat = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y1   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    
+    uint32_t *y_cve2_shoup_cve2    = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageA_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageB_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageC_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageA_shoup_cve2 = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageB_shoup_cve2 = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageC_shoup_cve2 = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *out_v_cve2        = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_wshoup_cve2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_qhat_cve2 = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y1_cve2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y2_cve2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     
     
 
@@ -187,11 +205,27 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }*/
-    if (y_cve2_shoup_m1 == NULL || ntt_roots_shoup == NULL || tmp2 == NULL) {
+    if (y_cve2_shoup_cve2 == NULL || ntt_roots_shoup == NULL || tmp2 == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
     if (outStageA == NULL || outStageB == NULL || outStageC == NULL || outStageA_shoup == NULL || outStageB_shoup == NULL || outStageC_shoup == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (out_qhat == NULL || out_y1 == NULL || out_y2 == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (outStageA_shoup_cve2 == NULL || outStageB_shoup_cve2 == NULL || outStageC_shoup_cve2 == NULL || outStageA_shoup_cve2 == NULL || outStageB_shoup_cve2 == NULL || outStageC_shoup_cve2 == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (out_qhat_cve2 == NULL || out_y1_cve2 == NULL || out_y2_cve2 == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (out_v == NULL || out_v_cve2 == NULL || out_wshoup == NULL || out_wshoup_cve2== NULL){
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
@@ -298,10 +332,10 @@ int main(int argc, char *argv[])
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_before);
-        cve2_ntt_korn_lambiotte_shoup(x, y_cve2_shoup_m1, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms);
+        cve2_ntt_korn_lambiotte_shoup(x, y_cve2_shoup_cve2, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
-        compare_vecs(y, y_cve2_shoup_m1, n_runtime);
+        compare_vecs(y, y_cve2_shoup_cve2, n_runtime);
         
 
         /*
@@ -334,9 +368,7 @@ int main(int argc, char *argv[])
         ////////////////////////////////
         if(testnum == 7){
             ntt_korn_lambiotte_seal_3output(x, y_seal, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus, outStageA, outStageB, outStageC);
-            //ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup_m1, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, parms.curr_modulus, outStageA_shoup, outStageB_shoup, outStageC_shoup);
-            cve2_ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup_m1, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms, outStageA_shoup, outStageB_shoup, outStageC_shoup);
-            
+            ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, parms.curr_modulus, outStageA_shoup, outStageB_shoup, outStageC_shoup, out_v, out_wshoup, out_qhat, out_y1, out_y2);
             for(int i=0; i<n_runtime; i++){
                 if(outStageA[i] != outStageA_shoup[i]){
                     printf("ERRORE STAGE A i = %d: mulmod=%u shoup=%u \n", i, outStageA[i], outStageA_shoup[i]);
@@ -351,6 +383,35 @@ int main(int argc, char *argv[])
                     break;
                 }
             }
+            
+
+            cve2_ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup_cve2, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms, outStageA_shoup_cve2, outStageB_shoup_cve2, outStageC_shoup_cve2, out_v_cve2, out_wshoup_cve2, out_qhat_cve2, out_y1_cve2, out_y2_cve2);
+            for(int i=0; i<3*n_runtime; i++){
+                if(out_v[i] != out_v_cve2[i]){
+                    printf("ERRORE V i = %d: scalare=%u cve2=%u \n", i, out_v[i], out_v_cve2[i]);
+                    break;
+                }
+                if(out_wshoup[i] != out_wshoup_cve2[i]){
+                    printf("ERRORE Wshoup i = %d: scalare=%u cve2=%u \n", i, out_wshoup[i], out_wshoup_cve2[i]);
+                    break;
+                }
+                if(out_qhat[i] != out_qhat_cve2[i]){
+                    printf("ERRORE QHAT i = %d: scalare=%u cve2=%u \n", i, out_qhat[i], out_qhat_cve2[i]);
+                    printf(" -> v_scalare = %u      w_shoup_scal = %u \n", out_v[i],      out_wshoup[i]);
+                    printf(" -> v_cve2 = %u         w_shoup_cve2 = %u \n", out_v_cve2[i], out_wshoup_cve2[i]);
+                    break;
+                }
+                if(out_y1[i] != out_y1_cve2[i]){
+                    printf("ERRORE Y1 i = %d: scalare=%u cve2=%u \n", i, out_y1[i], out_y1_cve2[i]);
+                    break;
+                }
+                if(out_y2[i] != out_y2_cve2[i]){
+                    printf("ERRORE Y2 i = %d: scalare=%u cve2=%u \n", i, out_y2[i], out_y2_cve2[i]);
+                    break;
+                }
+
+            }
+            
         }
 
 
@@ -440,16 +501,18 @@ int main(int argc, char *argv[])
     free(y_cve2_m1);
     free(y_cve2_store_m1);
 
-    free(y_cve2_shoup_m1);
+    free(y_cve2_shoup_cve2);
     free(ntt_roots_shoup);
     free(tmp2);
 
 
     //free(y_seal_3round);
-    free(vec_cycles_scalare);
     //free(y_cve2_mul_m1_3round);
-    free(vec_cycles_mul);
     
+    
+    free(out_qhat);
+    free(out_y1);
+    free(out_y2);
 
     return EXIT_SUCCESS;
 }

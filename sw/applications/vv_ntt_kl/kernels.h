@@ -46,7 +46,7 @@ void cve2_ntt_korn_lambiotte_mul_mod_3round(const uint32_t *input, uint32_t *out
 
 // 3 OUTPUT PER VEDERE ERRORE SHOUP:
 void ntt_korn_lambiotte_seal_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Modulus *q, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC);
-void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Modulus *mod, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC);
-void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC);
+void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Modulus *mod, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC, uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2);
+void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC, uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2);
 
 #endif // KERNELS_H
