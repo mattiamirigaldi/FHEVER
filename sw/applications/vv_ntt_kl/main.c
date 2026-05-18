@@ -114,7 +114,6 @@ int main(int argc, char *argv[])
     uint32_t *ntt_roots   = (uint32_t *) malloc(N * sizeof(uint32_t));   
     uint32_t *input       = (uint32_t *) malloc(N * sizeof(uint32_t));   
 
-
     uint32_t *vec_seal    = (uint32_t *) malloc(N * sizeof(uint32_t));    
     
     
@@ -141,11 +140,11 @@ int main(int argc, char *argv[])
     uint32_t *outStageA_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageB_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageC_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
-    uint32_t *out_v       = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_wshoup  = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_qhat = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_y1   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_y2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_v           = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_wshoup      = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_qhat        = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y1          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y2          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     
     uint32_t *y_cve2_shoup_cve2    = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageA_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
@@ -154,11 +153,11 @@ int main(int argc, char *argv[])
     uint32_t *outStageA_shoup_cve2 = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageB_shoup_cve2 = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageC_shoup_cve2 = (uint32_t *) malloc(N * sizeof(uint32_t));
-    uint32_t *out_v_cve2        = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_wshoup_cve2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_qhat_cve2 = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_y1_cve2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    uint32_t *out_y2_cve2   = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_v_cve2           = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_wshoup_cve2      = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_qhat_cve2        = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y1_cve2          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    uint32_t *out_y2_cve2          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     
     
 
@@ -173,6 +172,11 @@ int main(int argc, char *argv[])
     uint32_t vec_cycles_mul[23+1];
     uint32_t vec_cycles_scalare[23+1];
     
+    // PER TEST VMULHU.VV:
+    uint32_t *fatt1    = (uint32_t *) malloc(4 * sizeof(uint32_t));
+    uint32_t *fatt2    = (uint32_t *) malloc(4 * sizeof(uint32_t));
+    uint32_t *prod_ref = (uint32_t *) malloc(4 * sizeof(uint32_t));
+    uint32_t *prod_obt = (uint32_t *) malloc(4 * sizeof(uint32_t));
 
     
     // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
@@ -196,7 +200,6 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
-
     /*if (y_seal_3round == NULL || vec_cycles_scalare == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
@@ -258,7 +261,7 @@ int main(int argc, char *argv[])
             nprimes = 3;
             break;
         default:
-            printf("N non supportato. Scegliere tra 1024, 2048 o 4096.\n");
+            //printf("N non supportato. Scegliere tra 1024, 2048 o 4096.\n");           //X FLAVIA: togli commento
             return EXIT_FAILURE;
     }
     
@@ -270,13 +273,13 @@ int main(int argc, char *argv[])
     generate_omegaTable_shoup_u32(ntt_roots, ntt_roots_shoup, n_runtime, &parms);
 
     
-    for (int testnum = 0; testnum < 8; testnum ++){ 
-        printf("---------- Test %d, N = %d----------\n", testnum, N);
+    for (int testnum = 7; testnum < 8; testnum ++){                                     //X FLAVIA: testnum=0
+        //printf("---------- Test %d, N = %d----------\n", testnum, N);                 //X FLAVIA: togli commento
 
         // Genero i vettori di input:
         generate_vecs(input, n_runtime, testnum);
         
-
+        /*                                                                              //X FLAVIA: togli commento
         // NTT COOLEY TUKEY SEAL:       CAPIRE PERCHè PRODUCE RISULTATI DIVERSI DA KL
         // Copio "input" in "vec_seal":
         copy_vec(input, vec_seal, n_runtime);
@@ -284,17 +287,18 @@ int main(int argc, char *argv[])
         // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
         profile_SEAL_ntt_inpl(&parms, ntt_roots, vec_seal);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);          // LETTURA CSR
+        */
         
-        
-
+        /*                                                                              //X FLAVIA: togli commento
         // NTT KORN LAMBIOTTE SCALARE:
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_before);
         ntt_korn_lambiotte(x, y, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, q);
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_after);
-        
+        */
 
+        /*                                                                              //X FLAVIA: togli commento
         // NTT KORN LAMBIOTTE SCALARE CON SOTTOFUNZIONI SEAL:
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
@@ -303,7 +307,7 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_after);
         compare_vecs(y_seal, y, n_runtime);
         compare_vecs(y_seal, vec_seal, n_runtime);
-        
+        */
 
 
 
@@ -311,6 +315,7 @@ int main(int argc, char *argv[])
         //////////////////////
         ////      M1      ////
         //////////////////////
+        /*                                                                              //X FLAVIA: togli commento
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);
@@ -318,8 +323,10 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_m1, n_runtime);
+        */
 
-
+        
+        /*                                                                              //X FLAVIA: togli commento                                                            
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_before);
@@ -327,8 +334,9 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_store_m1, n_runtime);
+        */
 
-
+        /*                                                                              //X FLAVIA: togli commento
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_before);
@@ -336,7 +344,7 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_shoup_cve2, n_runtime);
-        
+        */
 
         /*
         // Copio "input" in "x":
@@ -366,8 +374,9 @@ int main(int argc, char *argv[])
         ////////////////////////////////
         ////      M1 - 3 OUTPUT     ////
         ////////////////////////////////
+        /*                                                                        //X FLAVIA: togli commento
         if(testnum == 7){
-            ntt_korn_lambiotte_seal_3output(x, y_seal, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus, outStageA, outStageB, outStageC);
+            ntt_korn_lambiotte_seal_3output(x, y_seal, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus, outStageA, outStageB, outStageC);                
             ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, parms.curr_modulus, outStageA_shoup, outStageB_shoup, outStageC_shoup, out_v, out_wshoup, out_qhat, out_y1, out_y2);
             for(int i=0; i<n_runtime; i++){
                 if(outStageA[i] != outStageA_shoup[i]){
@@ -384,8 +393,9 @@ int main(int argc, char *argv[])
                 }
             }
             
-
-            cve2_ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup_cve2, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms, outStageA_shoup_cve2, outStageB_shoup_cve2, outStageC_shoup_cve2, out_v_cve2, out_wshoup_cve2, out_qhat_cve2, out_y1_cve2, out_y2_cve2);
+            
+            
+            cve2_ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup_cve2, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms, outStageA_shoup_cve2, outStageB_shoup_cve2, outStageC_shoup_cve2, out_v_cve2, out_wshoup_cve2, out_qhat_cve2, out_y1_cve2, out_y2_cve2); 
             for(int i=0; i<3*n_runtime; i++){
                 if(out_v[i] != out_v_cve2[i]){
                     printf("ERRORE V i = %d: scalare=%u cve2=%u \n", i, out_v[i], out_v_cve2[i]);
@@ -409,10 +419,9 @@ int main(int argc, char *argv[])
                     printf("ERRORE Y2 i = %d: scalare=%u cve2=%u \n", i, out_y2[i], out_y2_cve2[i]);
                     break;
                 }
-
             }
-            
         }
+        */
 
 
         /////////////////////////////////
@@ -452,7 +461,7 @@ int main(int argc, char *argv[])
 
 
 
-
+        /*                                                                              //X FLAVIA: togli commento
         printf("TEST:%d - CL SCALARE                        CYCLES:%d\n", testnum, cycles_seal_after               - cycles_seal_before);
         printf("TEST:%d - KL SCALARE (funz mie)             CYCLES:%d\n", testnum, cycles_kl_after                 - cycles_kl_before);
         printf("TEST:%d - KL SCALARE (funz SEAL)            CYCLES:%d\n", testnum, cycles_kl_seal_after            - cycles_kl_seal_before);
@@ -484,9 +493,57 @@ int main(int argc, char *argv[])
         printf(" - COPIA OUTPUT:%d\n", vec_cycles_mul[9] - vec_cycles_mul[8]);
         printf("TEST:%d - KL CVE2 STORE         SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_store_after         - cycles_cve2_store_before);
         printf("TEST:%d - KL CVE2 SHOUP + STORE SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_shoup_after         - cycles_cve2_shoup_before);
+        */
         //printf("TEST:%d - CVE2 (m4)      CYCLES:%d\n", testnum, cycles_cve2_4mul_after          - cycles_cve2_4mul_before);
     }
     
+
+    // TESTO SOLO VMULHU.VV:
+    for(int i =0; i<4; i++){
+        if(i % 2 == 0){
+            fatt1[i]    = 2;
+            fatt2[i]    = 3;
+            prod_ref[i] = 0; //perchè 32msb
+        }
+        else{
+            fatt1[i]    =   62062491;
+            fatt2[i]    = 4285457617;  
+            prod_ref[i] =   61925075; 
+        }
+    }
+
+    int n_rimanenti = 4;
+    uint32_t *fatt1_ptr = fatt1;
+    uint32_t *fatt2_ptr = fatt2;
+    uint32_t *prod_obt_ptr = prod_obt;
+    asm volatile(                               
+        "1:\n"                                  
+        "blez %[n_rimanenti], 2f\n"                                                  
+        // SET VL:
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"         
+        // LOAD:
+        "vle32.v v1, 0(%[fatt1_ptr])\n"                         
+        "vle32.v v2, 0(%[fatt2_ptr])\n"                         
+        // ALGORITHM:
+        "vmulhu.vv v3, v1, v2\n"
+        // STORE:
+        "vse32.v v3, 0(%[prod_obt_ptr])\n"             
+        // AGGIORNAMENTO PUNTATORI:
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
+        "slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+        "add %[fatt1_ptr], %[fatt1_ptr], t1\n"          // a_ptr   = a_ptr   + vl              =  a_ptr è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+        "add %[fatt2_ptr], %[fatt2_ptr], t1\n"
+        "add %[prod_obt_ptr], %[prod_obt_ptr], t1\n"    // prod_high_ptr = prod_high_ptr + vl
+        // LOOP:
+        "j 1b\n"                                        // salta alla label "1" (b = backward)
+        "2:\n"                                          // etichetta (label) di fine loop
+        
+        : [n_rimanenti] "+r"(n_rimanenti), [fatt1_ptr] "+r"(fatt1_ptr), [fatt2_ptr] "+r"(fatt2_ptr), [prod_obt_ptr] "+r"(prod_obt_ptr)                                                     // list output operands 
+        :  
+        : "t0", "t1", "v1", "v2", "v3", "memory"
+    );
+
+
 
     
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
@@ -513,6 +570,12 @@ int main(int argc, char *argv[])
     free(out_qhat);
     free(out_y1);
     free(out_y2);
+
+    // TEST VMULHU.VV
+    free(fatt1);
+    free(fatt2);
+    free(prod_ref);
+    free(prod_obt);
 
     return EXIT_SUCCESS;
 }
