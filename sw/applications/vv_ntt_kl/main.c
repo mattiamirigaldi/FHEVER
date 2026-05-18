@@ -11,7 +11,7 @@
 
 
 // VALORI COPIATI DAL FILE: SEAL_EMEBEDDED >> lib >> modulus.c 
-static const uint32_t MOD_Q = 134012929; // MOD_Q = 134.012.929 (modulo primo)
+static const uint32_t MOD_Q = 134012929; // MOD_Q = 134.012.929 (modulo primo) 
 static const uint32_t CONST_RATIO_0 = 0x20;
 static const uint32_t CONST_RATIO_1 = 0xc84dfe5;
 static const uint32_t MAX_ZZ = 0xFFFFFFFF;
@@ -60,7 +60,8 @@ void generate_vecs(uint32_t *input, int n, int testnum) {
         case 7: 
             for(int i = 0; i < n; i++) {
                 //input[i] = MOD_Q - 100; // random
-                input[i] = MOD_Q - i; // random
+                //input[i] = ( MOD_Q-1 ) - i; // random // devo usare MOD_Q -1 perchè shoup vuole input < MOD_Q
+                input[i] = i;
             }
             break;
         default: break;
@@ -122,29 +123,37 @@ int main(int argc, char *argv[])
     uint32_t *x             = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y             = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *tmp           = (uint32_t *) malloc(N * sizeof(uint32_t));
-    //uint32_t *omegaTable_kl = (uint32_t *) malloc(N * sizeof(uint32_t));
-
-    //uint32_t *x_seal        = (uint32_t *) malloc(N * sizeof(uint32_t));
-    uint32_t *y_seal        = (uint32_t *) malloc(N * sizeof(uint32_t));
-    //uint32_t *tmp_seal      = (uint32_t *) malloc(N * sizeof(uint32_t));
-    //uint32_t *x_cve2_m1     = (uint32_t *) malloc(N * sizeof(uint32_t));
+    
+    uint32_t *y_seal          = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_m1       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_store_m1 = (uint32_t *) malloc(N * sizeof(uint32_t));
-    //uint32_t *tmp_cve2_m1   = (uint32_t *) malloc(N * sizeof(uint32_t));
-    
+    /*
+    uint32_t *y_seal_3round = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *y_cve2_mul_m1_3round = (uint32_t *) malloc(N * sizeof(uint32_t));
+    */   
+    uint32_t *ntt_roots_shoup       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *y_cve2_shoup_m1       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *tmp2           = (uint32_t *) malloc(N * sizeof(uint32_t));
+
+    uint32_t *outStageA       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageB       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageC       = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageA_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageB_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
+    uint32_t *outStageC_shoup = (uint32_t *) malloc(N * sizeof(uint32_t));
     
     
 
-    
-    
-    
-    
     // ALLOCAZIONE VARIABILI PER CYCLES:
     uint32_t cycles_seal_before, cycles_seal_after;
     uint32_t cycles_kl_before, cycles_kl_after;
     uint32_t cycles_kl_seal_before, cycles_kl_seal_after;
     uint32_t cycles_cve2_before, cycles_cve2_after;
     uint32_t cycles_cve2_store_before, cycles_cve2_store_after;
+    uint32_t cycles_cve2_shoup_before, cycles_cve2_shoup_after;
+
+    uint32_t vec_cycles_mul[23+1];
+    uint32_t vec_cycles_scalare[23+1];
     
 
     
@@ -166,6 +175,23 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
     if (y_cve2_store_m1 == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+
+    /*if (y_seal_3round == NULL || vec_cycles_scalare == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (y_cve2_mul_m1_3round == NULL || vec_cycles_mul == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }*/
+    if (y_cve2_shoup_m1 == NULL || ntt_roots_shoup == NULL || tmp2 == NULL) {
+        fprintf(stderr, "Errore nell'allocazione della memoria\n");
+        return EXIT_FAILURE;
+    }
+    if (outStageA == NULL || outStageB == NULL || outStageC == NULL || outStageA_shoup == NULL || outStageB_shoup == NULL || outStageC_shoup == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
@@ -207,7 +233,7 @@ int main(int argc, char *argv[])
     // ROOTS INITIALIZATION:
     ckks_setup(n_runtime, nprimes, index_map, &parms);
     ntt_roots_initialize(&parms, ntt_roots);
-    //generate_omegaTable_kl(omegaTable_kl, n_runtime, q);
+    generate_omegaTable_shoup_u32(ntt_roots, ntt_roots_shoup, n_runtime, &parms);
 
     
     for (int testnum = 0; testnum < 8; testnum ++){ 
@@ -260,14 +286,24 @@ int main(int argc, char *argv[])
         compare_vecs(y, y_cve2_m1, n_runtime);
 
 
-         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
+        // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_before);
         cve2_ntt_korn_lambiotte_store(x, y_cve2_store_m1, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, &parms);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_store_m1, n_runtime);
+
+
+        // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
+        copy_vec(input, x, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_before);
+        cve2_ntt_korn_lambiotte_shoup(x, y_cve2_shoup_m1, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_after);
+        // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
+        compare_vecs(y, y_cve2_shoup_m1, n_runtime);
         
+
         /*
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
@@ -280,7 +316,63 @@ int main(int argc, char *argv[])
         */        
 
         
+        ////////////////////////////////
+        ////      M1 - 3 ROUND      ////
+        ////////////////////////////////
+        /*
+        ntt_korn_lambiotte_seal_3round(x, y_seal_3round, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus, vec_cycles_scalare);
+        cve2_ntt_korn_lambiotte_mul_mod_3round(x, y_cve2_mul_m1_3round, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, &parms, vec_cycles_mul);
+        */
+
     
+        
+        
+
+
+        ////////////////////////////////
+        ////      M1 - 3 OUTPUT     ////
+        ////////////////////////////////
+        if(testnum == 7){
+            ntt_korn_lambiotte_seal_3output(x, y_seal, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus, outStageA, outStageB, outStageC);
+            //ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup_m1, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, parms.curr_modulus, outStageA_shoup, outStageB_shoup, outStageC_shoup);
+            cve2_ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup_m1, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms, outStageA_shoup, outStageB_shoup, outStageC_shoup);
+            
+            for(int i=0; i<n_runtime; i++){
+                if(outStageA[i] != outStageA_shoup[i]){
+                    printf("ERRORE STAGE A i = %d: mulmod=%u shoup=%u \n", i, outStageA[i], outStageA_shoup[i]);
+                    break;
+                }
+                if(outStageB[i] != outStageB_shoup[i]){
+                    printf("ERRORE STAGE B i = %d: mulmod=%u shoup=%u \n", i, outStageB[i], outStageB_shoup[i]);
+                    break;
+                }
+                if(outStageC[i] != outStageC_shoup[i]){
+                    printf("ERRORE STAGE C i = %d: mulmod=%u shoup=%u \n", i, outStageC[i], outStageC_shoup[i]);
+                    break;
+                }
+            }
+        }
+
+
+        /////////////////////////////////
+        ////      SHOUP SCALARE      ////
+        /////////////////////////////////
+        //Modulus *mod = &parms->curr_modulus;
+        /*
+        for(int index=0; index < n_runtime; index++){
+            uint32_t w = ntt_roots[index];
+            uint32_t w_shoup = ntt_roots_shoup[index];
+
+            for(int i=0; i < n_runtime; i++){
+                uint32_t out1 = mul_mod(x[i], w, parms.curr_modulus);
+                uint32_t out2 = mul_mod_shoup_scalare(x[i], w, w_shoup, MOD_Q);
+                if(out1 != out2){
+                    printf("Errore indice %d con root %u: mulmod=%u shoup=%u", i, w, out1, out2);
+                }
+            }
+        }
+        */
+
 
 
         //////////////////////
@@ -300,15 +392,41 @@ int main(int argc, char *argv[])
 
 
 
-        printf("TEST:%d - CL                         CYCLES:%d\n", testnum, cycles_seal_after               - cycles_seal_before);
-        printf("TEST:%d - KL                         CYCLES:%d\n", testnum, cycles_kl_after                 - cycles_kl_before);
-        printf("TEST:%d - KL SEAL                    CYCLES:%d\n", testnum, cycles_kl_seal_after            - cycles_kl_seal_before);
-        printf("TEST:%d - KL CVE2 MUL SCALARE (m1)   CYCLES:%d\n", testnum, cycles_cve2_after               - cycles_cve2_before);
-        printf("TEST:%d - KL CVE2 STORE SCALARE (m1) CYCLES:%d\n", testnum, cycles_cve2_store_after         - cycles_cve2_store_before);
+        printf("TEST:%d - CL SCALARE                        CYCLES:%d\n", testnum, cycles_seal_after               - cycles_seal_before);
+        printf("TEST:%d - KL SCALARE (funz mie)             CYCLES:%d\n", testnum, cycles_kl_after                 - cycles_kl_before);
+        printf("TEST:%d - KL SCALARE (funz SEAL)            CYCLES:%d\n", testnum, cycles_kl_seal_after            - cycles_kl_seal_before);
+        printf(" - COPIA INPUT :%d\n", vec_cycles_scalare[1] - vec_cycles_scalare[0]);
+        printf(" - STAGE A     :%d\n", vec_cycles_scalare[3] - vec_cycles_scalare[2]);
+        printf(" - - butterfly       :%d\n", (vec_cycles_scalare[11] - vec_cycles_scalare[10])*VECTOR_LENGTH);
+        printf(" - - strided store   :%d\n", (vec_cycles_scalare[13] - vec_cycles_scalare[12])*VECTOR_LENGTH);
+        printf(" - STAGE B     :%d\n", vec_cycles_scalare[5] - vec_cycles_scalare[4]);
+        printf(" - - roots           :%d\n", (vec_cycles_scalare[15] - vec_cycles_scalare[14])*VECTOR_LENGTH);
+        printf(" - - butterfly       :%d\n", (vec_cycles_scalare[17] - vec_cycles_scalare[16])*VECTOR_LENGTH);
+        printf(" - - strided store   :%d\n", (vec_cycles_scalare[19] - vec_cycles_scalare[18])*VECTOR_LENGTH);
+        printf(" - STAGE C     :%d\n", vec_cycles_scalare[7] - vec_cycles_scalare[6]);
+        printf(" - - root + butterfly:%d\n", (vec_cycles_scalare[21] - vec_cycles_scalare[20])*VECTOR_LENGTH);
+        printf(" - - strided store   :%d\n", (vec_cycles_scalare[23] - vec_cycles_scalare[22])*VECTOR_LENGTH);
+        printf(" - COPIA OUTPUT:%d\n", vec_cycles_scalare[9] - vec_cycles_scalare[8]);
+
+        printf("TEST:%d - KL CVE2 STORE e MUL SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_after               - cycles_cve2_before);
+        printf(" - COPIA INPUT :%d\n", vec_cycles_mul[1] - vec_cycles_mul[0]);
+        printf(" - STAGE A     :%d\n", vec_cycles_mul[3] - vec_cycles_mul[2]);
+        printf(" - - butterfly       :%d\n", vec_cycles_mul[11] - vec_cycles_mul[10]);
+        printf(" - - strided store   :%d\n", vec_cycles_mul[13] - vec_cycles_mul[12]);
+        printf(" - STAGE B     :%d\n", vec_cycles_mul[5] - vec_cycles_mul[4]);
+        printf(" - - roots           :%d\n", vec_cycles_mul[15] - vec_cycles_mul[14]);
+        printf(" - - butterfly       :%d\n", vec_cycles_mul[17] - vec_cycles_mul[16]);
+        printf(" - - strided store   :%d\n", vec_cycles_mul[19] - vec_cycles_mul[18]);
+        printf(" - STAGE C     :%d\n", vec_cycles_mul[7] - vec_cycles_mul[6]);
+        printf(" - - root + butterfly:%d\n", vec_cycles_mul[21] - vec_cycles_mul[20]);
+        printf(" - - strided store   :%d\n", vec_cycles_mul[23] - vec_cycles_mul[22]);
+        printf(" - COPIA OUTPUT:%d\n", vec_cycles_mul[9] - vec_cycles_mul[8]);
+        printf("TEST:%d - KL CVE2 STORE         SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_store_after         - cycles_cve2_store_before);
+        printf("TEST:%d - KL CVE2 SHOUP + STORE SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_shoup_after         - cycles_cve2_shoup_before);
         //printf("TEST:%d - CVE2 (m4)      CYCLES:%d\n", testnum, cycles_cve2_4mul_after          - cycles_cve2_4mul_before);
     }
     
-    
+
     
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
     free(index_map);
@@ -322,6 +440,16 @@ int main(int argc, char *argv[])
     free(y_cve2_m1);
     free(y_cve2_store_m1);
 
+    free(y_cve2_shoup_m1);
+    free(ntt_roots_shoup);
+    free(tmp2);
+
+
+    //free(y_seal_3round);
+    free(vec_cycles_scalare);
+    //free(y_cve2_mul_m1_3round);
+    free(vec_cycles_mul);
+    
 
     return EXIT_SUCCESS;
 }
