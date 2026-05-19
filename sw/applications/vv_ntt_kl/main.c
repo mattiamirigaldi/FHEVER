@@ -59,9 +59,8 @@ void generate_vecs(uint32_t *input, int n, int testnum) {
             break;
         case 7: 
             for(int i = 0; i < n; i++) {
-                //input[i] = MOD_Q - 100; // random
-                //input[i] = ( MOD_Q-1 ) - i; // random // devo usare MOD_Q -1 perchè shoup vuole input < MOD_Q
-                input[i] = i;
+                input[i] = ( MOD_Q-1 ) - i; // random   // devo usare MOD_Q -1 perchè shoup vuole input < MOD_Q
+                //input[i] = i;             // random   // funziona anche questo test
             }
             break;
         default: break;
@@ -261,7 +260,7 @@ int main(int argc, char *argv[])
             nprimes = 3;
             break;
         default:
-            //printf("N non supportato. Scegliere tra 1024, 2048 o 4096.\n");           //X FLAVIA: togli commento
+            printf("N non supportato. Scegliere tra 1024, 2048 o 4096.\n");           
             return EXIT_FAILURE;
     }
     
@@ -273,13 +272,13 @@ int main(int argc, char *argv[])
     generate_omegaTable_shoup_u32(ntt_roots, ntt_roots_shoup, n_runtime, &parms);
 
     
-    for (int testnum = 7; testnum < 8; testnum ++){                                     //X FLAVIA: testnum=0
-        //printf("---------- Test %d, N = %d----------\n", testnum, N);                 //X FLAVIA: togli commento
+    for (int testnum = 0; testnum < 8; testnum ++){                                     
+        printf("---------- Test %d, N = %d----------\n", testnum, N);                 
 
         // Genero i vettori di input:
         generate_vecs(input, n_runtime, testnum);
         
-        /*                                                                              //X FLAVIA: togli commento
+                                                                                      
         // NTT COOLEY TUKEY SEAL:       CAPIRE PERCHè PRODUCE RISULTATI DIVERSI DA KL
         // Copio "input" in "vec_seal":
         copy_vec(input, vec_seal, n_runtime);
@@ -287,18 +286,18 @@ int main(int argc, char *argv[])
         // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
         profile_SEAL_ntt_inpl(&parms, ntt_roots, vec_seal);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);          // LETTURA CSR
-        */
         
-        /*                                                                              //X FLAVIA: togli commento
+        
+                                                                                      
         // NTT KORN LAMBIOTTE SCALARE:
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_before);
         ntt_korn_lambiotte(x, y, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, q);
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_after);
-        */
+        
 
-        /*                                                                              //X FLAVIA: togli commento
+                                                                                      
         // NTT KORN LAMBIOTTE SCALARE CON SOTTOFUNZIONI SEAL:
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
@@ -307,15 +306,14 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_after);
         compare_vecs(y_seal, y, n_runtime);
         compare_vecs(y_seal, vec_seal, n_runtime);
-        */
+        
 
 
 
 
         //////////////////////
         ////      M1      ////
-        //////////////////////
-        /*                                                                              //X FLAVIA: togli commento
+        //////////////////////                                                                                     
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);
@@ -323,10 +321,10 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_m1, n_runtime);
-        */
+        
 
         
-        /*                                                                              //X FLAVIA: togli commento                                                            
+                                                                                    
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_before);
@@ -334,9 +332,9 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_store_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_store_m1, n_runtime);
-        */
+        
 
-        /*                                                                              //X FLAVIA: togli commento
+                                                                                      
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_before);
@@ -344,7 +342,7 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_shoup_after);
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_shoup_cve2, n_runtime);
-        */
+        
 
         /*
         // Copio "input" in "x":
@@ -373,8 +371,7 @@ int main(int argc, char *argv[])
 
         ////////////////////////////////
         ////      M1 - 3 OUTPUT     ////
-        ////////////////////////////////
-        /*                                                                        //X FLAVIA: togli commento
+        ////////////////////////////////                                                                       
         if(testnum == 7){
             ntt_korn_lambiotte_seal_3output(x, y_seal, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus, outStageA, outStageB, outStageC);                
             ntt_korn_lambiotte_shoup_3output(x, y_cve2_shoup, tmp2, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, parms.curr_modulus, outStageA_shoup, outStageB_shoup, outStageC_shoup, out_v, out_wshoup, out_qhat, out_y1, out_y2);
@@ -421,7 +418,7 @@ int main(int argc, char *argv[])
                 }
             }
         }
-        */
+        
 
 
         /////////////////////////////////
@@ -461,7 +458,7 @@ int main(int argc, char *argv[])
 
 
 
-        /*                                                                              //X FLAVIA: togli commento
+                                                                                    
         printf("TEST:%d - CL SCALARE                        CYCLES:%d\n", testnum, cycles_seal_after               - cycles_seal_before);
         printf("TEST:%d - KL SCALARE (funz mie)             CYCLES:%d\n", testnum, cycles_kl_after                 - cycles_kl_before);
         printf("TEST:%d - KL SCALARE (funz SEAL)            CYCLES:%d\n", testnum, cycles_kl_seal_after            - cycles_kl_seal_before);
@@ -492,12 +489,11 @@ int main(int argc, char *argv[])
         printf(" - - strided store   :%d\n", vec_cycles_mul[23] - vec_cycles_mul[22]);
         printf(" - COPIA OUTPUT:%d\n", vec_cycles_mul[9] - vec_cycles_mul[8]);
         printf("TEST:%d - KL CVE2 STORE         SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_store_after         - cycles_cve2_store_before);
-        printf("TEST:%d - KL CVE2 SHOUP + STORE SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_shoup_after         - cycles_cve2_shoup_before);
-        */
+        printf("TEST:%d - KL CVE2 SHOUP + STORE SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_shoup_after         - cycles_cve2_shoup_before);   
         //printf("TEST:%d - CVE2 (m4)      CYCLES:%d\n", testnum, cycles_cve2_4mul_after          - cycles_cve2_4mul_before);
     }
     
-
+    /*
     // TESTO SOLO VMULHU.VV:
     for(int i =0; i<4; i++){
         if(i % 2 == 0){
@@ -511,7 +507,20 @@ int main(int argc, char *argv[])
             prod_ref[i] =   61925075; 
         }
     }
+    
+    //PRODOTTO SCALARE:
+    uint32_t a = 62062491;
+    uint32_t b = 4285457617;
+    uint32_t c;
+    asm volatile(
+        "mulhu %[c], %[a], %[b]\n"
+        : [c] "=r" (c)
+        : [a] "r" (a), [b] "r" (b)
+    );
+    
 
+    
+    //PRODOTTO VETTORIALE:
     int n_rimanenti = 4;
     uint32_t *fatt1_ptr = fatt1;
     uint32_t *fatt2_ptr = fatt2;
@@ -543,6 +552,18 @@ int main(int argc, char *argv[])
         : "t0", "t1", "v1", "v2", "v3", "memory"
     );
 
+    for(int i=0; i<4; i++){
+        if(prod_obt[i] != prod_ref[i]){
+            printf("%u\n", prod_obt[i]);
+        }
+        if(((i % 2) != 0) && (c != prod_ref[i])){
+            printf("ERRORE SCAL:\n - refr=%u \n - scal=%u\n", prod_ref[i], c);
+        }
+    
+    }
+    printf("%u\n", c);
+    */
+    
 
 
     
