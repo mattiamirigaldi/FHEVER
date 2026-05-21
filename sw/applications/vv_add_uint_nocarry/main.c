@@ -64,13 +64,17 @@ void generate_vecs(uint32_t *a, uint32_t *b, uint32_t *sum_ref, int n, int testn
 
 
 void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
+    uint8_t error_flag = 0;
     for(int i = 0; i < n; i++) {
         if (a[i] != a_ref[i]) {
-            printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            error_flag = 1;
+            /* TOLTE PER SIMULAZIONE:
+            printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]); */
             return;
         }
     }
-    printf("Test superato!\n");
+    /* TOLTE PER SIMULAZIONE:
+    printf("Test superato!\n");*/
 }
 
 
@@ -93,6 +97,12 @@ int main(int argc, char *argv[])
     uint32_t cycles_cve2_4mul_before, cycles_cve2_4mul_after;
 
 
+    // ALLOCAZIONE VETTORI PER CYCLES (dato che non uso printf):
+    uint32_t cycles_cve2_m1[7];
+    uint32_t cycles_seal[7];
+    uint32_t cycles_cve2_m4[7];
+
+
     // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
     if (a == NULL || b == NULL || sum == NULL || sum_ref == NULL || sum_seal == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
@@ -107,10 +117,10 @@ int main(int argc, char *argv[])
 
 
     // TEST
-    volatile int n_runtime = N; // PER EVITARE CHE COMPILATORE FACCIA OTTIMIZZAZIONI
-    printf("Testing function: cve2_add_nocarry_uint32() \n");
+    volatile int n_runtime = N;                     // PER EVITARE CHE COMPILATORE FACCIA OTTIMIZZAZIONI
+    printf("Testing function: cve2_add_nocarry_uint32() \n");               // TOLTE PER SIMULAZIONE
     for (int testnum = 0; testnum < 6; testnum++){ 
-        printf("---------- Test %d, N=%d----------\n", testnum, N);
+        //printf("---------- Test %d, N=%d----------\n", testnum, N);       // TOLTE PER SIMULAZIONE:
 
         // Genero i vettori di input ed il risultato atteso:
         generate_vecs(a, b, sum_ref, n_runtime, testnum);
@@ -137,13 +147,22 @@ int main(int argc, char *argv[])
         profile_SEAL_add_uint_nocarry(a, b, sum_seal, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
         compare_vecs(sum, sum_seal, n_runtime);
+
+
         
+        /* TOLTE PER SIMULAZIONE:
         printf("TEST:%d - SEAL        CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
         printf("TEST:%d - CVE2 (1mul) CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
         printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
-        
+        */   
+        cycles_seal[testnum]    = cycles_seal_after      - cycles_seal_before;
+        cycles_cve2_m1[testnum] = cycles_cve2_after      - cycles_cve2_before;
+        cycles_cve2_m4[testnum] = cycles_cve2_4mul_after - cycles_cve2_4mul_before;
     }
 
+    printf("%d\n",cycles_seal[0]);    // 12.299     14.350
+    printf("%d\n",cycles_cve2_m1[0]); //  6.797      9.440
+    printf("%d\n",cycles_cve2_m4[0]); //  4.510      9.283
 
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
     free(a);

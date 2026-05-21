@@ -1,75 +1,52 @@
 #include <stdint.h>
+#include "../../SEAL_embedded/lib/parameters.h"        // per Parms
+#include "../../SEAL_embedded/lib/defines.h"        // per Parms
+
+
 
 #ifndef KERNELS_H
 #define KERNELS_H
 
 
-#define N 1024
-//#define N 2048    // cambia valore variabile logt
-//#define N 4096    // cambia valore variabile logt
+
+#define VECTOR_LENGTH 128
+
+
+// ATTENZIONE: N per NTT inizia da 1024 
+#define N 1024        // FUNZIONA  
+//#define N 2048        // FUNZIONA cambiare le soglie degli if else
+//#define N 4096        // FUNZIONA cambiare le soglie degli if else
+
+
+// SCALARE:
+__attribute__((noinline)) void profile_SEAL_ntt_inpl(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec);
+
+void ntt_korn_lambiotte(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, uint32_t q);
+void ntt_korn_lambiotte_seal(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Modulus *q);
+void generate_omegaTable_kl(uint32_t *omegaTable, size_t n, uint32_t q);
+
+
+
+// VETTORIALE:
+// spiegazione
+void cve2_ntt_korn_lambiotte(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Parms *parms);
+void cve2_ntt_korn_lambiotte_mul_mod(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Parms *parms);
+void cve2_ntt_korn_lambiotte_store(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Parms *parms);
+
+void generate_omegaTable_shoup_u32(const uint32_t *omegaTable, uint32_t *omegaTableShoup, size_t n, const Parms *parms);
+void cve2_ntt_korn_lambiotte_shoup(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms);
+
+//uint32_t mul_mod_shoup_scalare(uint32_t a, uint32_t w, uint32_t w_shoup, uint32_t q);
+
+
+
+// VETTORIALE - 3 ROUND:
+void ntt_korn_lambiotte_seal_3round(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Modulus *q, uint32_t *vec_cycles);
+void cve2_ntt_korn_lambiotte_mul_mod_3round(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Parms *parms, uint32_t *vec_cycles);
+
+// 3 OUTPUT PER VEDERE ERRORE SHOUP:
+void ntt_korn_lambiotte_seal_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const Modulus *q, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC);
+void ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Modulus *mod, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC, uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2);
+void cve2_ntt_korn_lambiotte_shoup_3output(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms, uint32_t *outStageA, uint32_t *outStageB, uint32_t *outStageC, uint32_t *out_v, uint32_t *out_wshoup, uint32_t *out_qhat, uint32_t *out_y1, uint32_t *out_y2);
 
 #endif // KERNELS_H
-
-
-/*
-
-// CODICE COPIATO DA LINK GITHUB:
-// https://github.com/hpc-ulisboa/NTT-RVV-CHES2025/
-// link presente nel paper "NTT-RVV: A Vectorized NTT Implementation for RISC-V with Vector Extension" 
-
-#ifndef NTT_RVV
-#define NTT_RVV
-
-#include <stdint.h>
-
-// Just so a static analyzer does not report a ton of errors
-#ifdef __INTELLISENSE__
-
-#define __epi_e64 1
-#define __epi_m1 1
-
-typedef int __epi_1xi64;
-typedef int __epi_1xi1;
-
-inline int __builtin_epi_vsetvl(unsigned, int, int) { return 256; }
-inline __epi_1xi64 __builtin_epi_vmv_v_x_1xi64(long, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vload_unsigned_1xi64(const uint64_t *, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vload_strided_unsigned_1xi64(const uint64_t *, int, int) { return 0; }
-inline void __builtin_epi_vstore_unsigned_1xi64(uint64_t *, __epi_1xi64, int) {}
-inline void __builtin_epi_vstore_strided_unsigned_1xi64(uint64_t *, __epi_1xi64, int, int) {}
-inline void __builtin_epi_vstore_unsigned_1xi64_mask(const uint64_t *, __epi_1xi64, __epi_1xi1, int);
-
-inline __epi_1xi64 __builtin_epi_vadd_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vsub_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vmul_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vmulh_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vand_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vor_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vsll_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vsrl_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vrgather_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-
-inline __epi_1xi1 __builtin_epi_vmsleu_1xi64(__epi_1xi64, __epi_1xi64, int) { return 0; }
-inline __epi_1xi1 __builtin_epi_vload_1xi1(const uint64_t *) { return 0; }
-
-inline __epi_1xi64 __builtin_epi_vsub_1xi64_mask(__epi_1xi64, __epi_1xi64, __epi_1xi64, __epi_1xi1, int) { return 0; }
-inline __epi_1xi64 __builtin_epi_vadd_1xi64_mask(__epi_1xi64, __epi_1xi64, __epi_1xi64, __epi_1xi1, int) { return 0; }
-
-#endif
-
-void ntt_korn_lambiote_vector(
-    const uint32_t p, uint32_t t, uint32_t logt, const uint64_t modulus, uint64_t *element,
-    const uint64_t *rootOfUnityTable, const uint64_t *preconRootOfUnityTable
-);
-
-void intt_pease_vector_mulh(
-    const uint32_t p, const uint64_t modulus, uint64_t *element, const uint64_t *rootOfUnityInverseTable,
-    const uint64_t *preconRootOfUnityInverseTable, const uint64_t cycloOrderInv, const uint64_t preconCycloOrderInv
-);
-
-void free_ntts_mem();
-
-#endif
-
-
-*/

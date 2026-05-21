@@ -6,7 +6,7 @@
 //# define VLMAX 64     // per VLEN = 2048 bit      // NON SERVE PERCHE' VSETVLI PRENDE IL MIN TRA n_rimanenti e VLMAX
 //# define VLMAX 128    // per VLEN = 4096 bit      // VLAMX viene calcolato automaticamente da VLEN=4096 make mcu-gen
 
-#define N 1           // FUNZIONA
+//#define N 1           // FUNZIONA
 //#define N 2           // FUNZIONA
 //#define N 3            // FUNZIONA
 //#define N 10          // FUNZIONA
@@ -14,7 +14,7 @@
 //#define N 32          // FUNZIONA
 //#define N 64          // FUNZIONA
 //#define N 128         // FUNZIONA
-//#define N 1024        // FUNZIONA
+#define N 1024        // FUNZIONA
 //#define N 2048        // FUNZIONA
 //#define N 4096        // FUNZIONA
 
