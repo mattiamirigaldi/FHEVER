@@ -10,13 +10,13 @@
 //# define VLMAX 64     // per VLEN = 2048 bit  // NON SERVE PERCHE' VSETVLI PRENDE IL MIN TRA n_rimanenti e VLMAX
 //# define VLMAX 128    // per VLEN = 4096 bit  //     quest'ultimo calcolato automaticamente da VLEN=4096 make mcu-gen
 
-#define SOGLIA 7
+#define SOGLIA 7     // QUESTA SOGLIA VA BENE PER OGNI N PERCHE' QUANDO INDICE "i" FOR RAGGIUNGE LA SOGLIA DA LI' IN POI IN TUTTII I CASI I VETOTRI SONO PICCOLI 
 
 
 // ATTENZIONE: N per NTT inizia da 1024 
-#define N 1024        // FUNZIONA  
+//#define N 1024        // FUNZIONA  
 //#define N 2048        // FUNZIONA cambiare le soglie degli if else
-//#define N 4096        // FUNZIONA cambiare le soglie degli if else
+#define N 4096        // FUNZIONA cambiare le soglie degli if else
 
 
 // SCALARE:

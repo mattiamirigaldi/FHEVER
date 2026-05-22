@@ -125,13 +125,16 @@ int main(int argc, char *argv[])
     uint32_t *y_seal          = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_m1       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_store_m1 = (uint32_t *) malloc(N * sizeof(uint32_t));
+
     /*
     uint32_t *y_seal_3round = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_mul_m1_3round = (uint32_t *) malloc(N * sizeof(uint32_t));
     */   
+
     uint32_t *ntt_roots_shoup       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *tmp2           = (uint32_t *) malloc(N * sizeof(uint32_t));
 
+    /* USATI PER DEBUG MULSHOUP (per capire in quale stage sbagliasse):
     uint32_t *y_cve2_shoup          = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageA       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageB       = (uint32_t *) malloc(N * sizeof(uint32_t));
@@ -144,8 +147,10 @@ int main(int argc, char *argv[])
     uint32_t *out_qhat        = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     uint32_t *out_y1          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     uint32_t *out_y2          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
+    */
     
     uint32_t *y_cve2_shoup_cve2    = (uint32_t *) malloc(N * sizeof(uint32_t));
+    /* USATI PER DEBUG MULSHOUP (per capire in quale stage sbagliasse):
     uint32_t *outStageA_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageB_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageC_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
@@ -157,7 +162,7 @@ int main(int argc, char *argv[])
     uint32_t *out_qhat_cve2        = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     uint32_t *out_y1_cve2          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     uint32_t *out_y2_cve2          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
-    
+    */
     
 
     // ALLOCAZIONE VARIABILI PER CYCLES:
@@ -211,6 +216,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
+    /* PER DEBUG MULSHOUP:
     if (outStageA == NULL || outStageB == NULL || outStageC == NULL || outStageA_shoup == NULL || outStageB_shoup == NULL || outStageC_shoup == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
@@ -231,6 +237,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
+    */
 
     
    
@@ -245,7 +252,7 @@ int main(int argc, char *argv[])
 
     // TEST
     volatile int n_runtime = N;
-    volatile uint32_t q = MOD_Q;
+
 
     
     volatile int nprimes;
@@ -270,7 +277,7 @@ int main(int argc, char *argv[])
     ckks_setup(n_runtime, nprimes, index_map, &parms);
     ntt_roots_initialize(&parms, ntt_roots);
     generate_omegaTable_shoup_u32(ntt_roots, ntt_roots_shoup, n_runtime, &parms);
-
+    uint32_t q = parms.curr_modulus->value;
     
     for (int testnum = 0; testnum < 8; testnum ++){                                     
         printf("---------- Test %d, N = %d----------\n", testnum, N);                 
@@ -279,7 +286,7 @@ int main(int argc, char *argv[])
         generate_vecs(input, n_runtime, testnum);
         
                                                                                       
-        // NTT COOLEY TUKEY SEAL:       CAPIRE PERCHè PRODUCE RISULTATI DIVERSI DA KL
+        // NTT COOLEY TUKEY SEAL:       
         // Copio "input" in "vec_seal":
         copy_vec(input, vec_seal, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
@@ -344,7 +351,7 @@ int main(int argc, char *argv[])
         compare_vecs(y, y_cve2_shoup_cve2, n_runtime);
         
 
-        /*
+        /* ASPETTARE CHE STRIDED STORE VETTORIALE SIA PRONTA:
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);
@@ -368,7 +375,7 @@ int main(int argc, char *argv[])
         
         
 
-
+        /* USATO PER CAPIRE DOVE MULSHOUP SBAGLIAVA
         ////////////////////////////////
         ////      M1 - 3 OUTPUT     ////
         ////////////////////////////////                                                                       
@@ -418,6 +425,7 @@ int main(int argc, char *argv[])
                 }
             }
         }
+        */
         
 
 
@@ -588,9 +596,9 @@ int main(int argc, char *argv[])
     //free(y_cve2_mul_m1_3round);
     
     
-    free(out_qhat);
-    free(out_y1);
-    free(out_y2);
+    //free(out_qhat);
+    //free(out_y1);
+    //free(out_y2);
 
     // TEST VMULHU.VV
     free(fatt1);

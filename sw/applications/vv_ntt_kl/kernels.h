@@ -13,9 +13,9 @@
 
 
 // ATTENZIONE: N per NTT inizia da 1024 
-#define N 1024        // FUNZIONA  
+//#define N 1024        // FUNZIONA  
 //#define N 2048        // FUNZIONA cambiare le soglie degli if else
-//#define N 4096        // FUNZIONA cambiare le soglie degli if else
+#define N 4096          // FUNZIONA cambiare le soglie degli if else
 
 
 // SCALARE:

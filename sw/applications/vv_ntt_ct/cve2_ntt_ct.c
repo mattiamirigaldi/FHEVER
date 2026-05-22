@@ -1896,8 +1896,7 @@ CVE2_NOINLINE void cve2_kernel_middle_2_vrf_to_vrf(int vl,uint32_t q, uint32_t q
         : "t0", "v4", "v5", "memory"
     );
 }
-
-
+// LENTA:
 CVE2_NOINLINE void cve2_ntt_full_vrf(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec) {
     int n    = parms->coeff_count;
     int logn = parms->logn;
