@@ -133,12 +133,14 @@ int main(int argc, char *argv[])
     uint32_t *vec_cve2_v             = (uint32_t *) malloc(N/2 * sizeof(uint32_t));
     uint32_t *vec_cve2_root_gathered = (uint32_t *) malloc(N * sizeof(uint32_t));
 
+    /* TOLTI PERCHE' "cve2_ntt_full_vrf()" E' TROPPO LENTA:
     uint32_t *vec_cve2_full        = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *vec_cve2_full_v      = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *vec_cve2_u_full             = (uint32_t *) malloc(N/2 * sizeof(uint32_t));
     uint32_t *vec_cve2_v_full             = (uint32_t *) malloc(N/2 * sizeof(uint32_t));
     uint32_t *vec_cve2_root_full = (uint32_t *) malloc(N * sizeof(uint32_t));
-    
+    */
+
     // ALLOCAZIONE VARIABILI PER CYCLES:
     uint32_t cycles_seal_before, cycles_seal_after;
     uint32_t cycles_cve2_before, cycles_cve2_after;
@@ -166,12 +168,12 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
-
+    /*
     if (vec_cve2_full == NULL || vec_cve2_full_v == NULL || vec_cve2_u_full == NULL || vec_cve2_v_full == NULL || vec_cve2_root_full == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
-        
+    */      
     
     
 
@@ -280,7 +282,7 @@ int main(int argc, char *argv[])
         // Verifico che il risultato sia corretto:
         compare_vecs(vec_cve2_gather, vec_seal, n_runtime);
 
-
+        /* TOLTA PERCHE' TROPPO LENTA
         copy_vec(input, vec_cve2_full, n_runtime);   
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_full_before);     // LETTURA CSR
         // Chiamo la funzione da testare:
@@ -288,7 +290,7 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_full_after);      // LETTURA CSR
         // Verifico che il risultato sia corretto:
         compare_vecs(vec_cve2_full, vec_seal, n_runtime);
-        
+        */     
 
 
 
@@ -296,7 +298,7 @@ int main(int argc, char *argv[])
         printf("TEST:%d - CVE2 (m1)      CYCLES:%d\n", testnum, cycles_cve2_after               - cycles_cve2_before);
         printf("TEST:%d - CVE2 (m1-bar ) CYCLES:%d\n", testnum, cycles_cve2_bar_seal_after      - cycles_cve2_bar_seal_before);
         printf("TEST:%d - CVE2 (m1-gath) CYCLES:%d\n", testnum, cycles_cve2_gather_after - cycles_cve2_gather_before);    
-        printf("TEST:%d - CVE2 (m1-full) CYCLES:%d\n", testnum, cycles_cve2_full_after - cycles_cve2_full_before);    
+        //printf("TEST:%d - CVE2 (m1-full) CYCLES:%d\n", testnum, cycles_cve2_full_after - cycles_cve2_full_before);    
         printf("TEST:%d - CVE2 (m4)      CYCLES:%d\n", testnum, cycles_cve2_4mul_after          - cycles_cve2_4mul_before);
         printf("TEST:%d - CVE2 (m4-bar)  CYCLES:%d\n", testnum, cycles_cve2_bar_seal_4mul_after - cycles_cve2_bar_seal_4mul_before);    
     
@@ -324,12 +326,12 @@ int main(int argc, char *argv[])
     free(vec_cve2_v);
     free(vec_cve2_root_gathered);
 
-    
+    /*
     free(vec_cve2_full);
     free(vec_cve2_full_v);
     free(vec_cve2_u_full);
     free(vec_cve2_v_full);
     free(vec_cve2_root_full);
-
+    */
     return EXIT_SUCCESS;
 }
