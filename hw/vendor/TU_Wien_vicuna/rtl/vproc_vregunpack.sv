@@ -107,7 +107,9 @@ module vproc_vregunpack
 
     vregunpack_state_t stage_0;
     always_comb begin
-        stage_0          = vregunpack_state_t'(DONT_CARE_ZERO ? '0 : 'x);
+        /* verilator lint_off WIDTHCONCAT */
+        stage_0 = vregunpack_state_t'(DONT_CARE_ZERO ? '0 : 'x);
+        /* verilator lint_on WIDTHCONCAT */
         stage_0.ctrl     = pipe_in_ctrl_i;
         stage_0.eew      = pipe_in_eew_i;
         stage_0.op_load  = pipe_in_op_load_i;

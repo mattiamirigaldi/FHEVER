@@ -59,6 +59,8 @@ VICUNA_DIR		 := $(mkfile_path)/hw/vendor/TU_Wien_vicuna
 VPROC_CONFIG_PKG ?= $(VICUNA_DIR)/rtl/vproc_config.sv
 VREG_W			 ?= 512
 VLANE_W			 ?= 256
+VMEM_W			 ?= 128
+VPORT_POLICY	 ?= some
 
 # Compiler options are 'gcc' (default) and 'clang'
 COMPILER ?= gcc
@@ -127,7 +129,7 @@ environment.yml: python-requirements.txt
 .PHONY: config-vicuna
 config-vicuna:
 	@echo "Running config-vicuna"
-	$(MAKE) $(VPROC_CONFIG_PKG) VPROC_CONFIG=$(VPROC_CONFIG) VREG_W=$(VREG_W) VLANE_W=$(VLANE_W) VPROC_CONFIG_PKG=$(VPROC_CONFIG_PKG)
+	$(MAKE) $(VPROC_CONFIG_PKG) VPROC_CONFIG=$(VPROC_CONFIG) VREG_W=$(VREG_W) VMEM_W=$(VMEM_W) VPORT_POLICY=$(VPORT_POLICY) VPROC_CONFIG_PKG=$(VPROC_CONFIG_PKG)
 
 ## Generates mcu files core-v-mini-mcu files and build the design with fusesoc
 ## @param CPU=[cv32e20(default),cv32e40p,cv32e40x,cv32e40px]

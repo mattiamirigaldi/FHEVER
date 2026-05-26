@@ -105,10 +105,17 @@ module vproc_vregfile #(
                     for (genvar gr = 0; gr < PORT_RD_CNT_TOTAL; gr++) begin
                         logic [VREG_W-1:0] ram[32];
                         always_ff @(posedge clk_i) begin
-                            for (int i = 0; i < MAX_PORT_W / 8; i++) begin
-                                if (wr_we_i[gw] & wr_be_i[gw][i]) begin
-                                    ram[wr_addr_i[gw]][i*8 +: 8] <= wr_data[i*8 +: 8];
+                            if (wr_we_i[gw]) begin
+                                logic [VREG_W-1:0] tmp;
+                                tmp = ram[wr_addr_i[gw]];
+
+                                for (int i = 0; i < MAX_PORT_W / 8; i++) begin
+                                    if (wr_be_i[gw][i]) begin
+                                        tmp[i*8 +: 8] = wr_data[i*8 +: 8];
+                                    end
                                 end
+
+                                ram[wr_addr_i[gw]] <= tmp;
                             end
                         end
                         assign rd_data[gr][gw] = ram[rd_addr[gr][gw]];

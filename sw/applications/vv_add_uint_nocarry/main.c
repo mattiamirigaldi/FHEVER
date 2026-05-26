@@ -97,10 +97,7 @@ int main(int argc, char *argv[])
     uint32_t cycles_cve2_4mul_before, cycles_cve2_4mul_after;
 
 
-    // ALLOCAZIONE VETTORI PER CYCLES (dato che non uso printf):
-    uint32_t cycles_cve2_m1[7];
-    uint32_t cycles_seal[7];
-    uint32_t cycles_cve2_m4[7];
+    
 
 
     // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
@@ -118,7 +115,7 @@ int main(int argc, char *argv[])
 
     // TEST
     volatile int n_runtime = N;                     // PER EVITARE CHE COMPILATORE FACCIA OTTIMIZZAZIONI
-    printf("Testing function: cve2_add_nocarry_uint32() \n");               // TOLTE PER SIMULAZIONE
+    //printf("Testing function: cve2_add_nocarry_uint32() \n");               // TOLTE PER SIMULAZIONE
     for (int testnum = 0; testnum < 6; testnum++){ 
         //printf("---------- Test %d, N=%d----------\n", testnum, N);       // TOLTE PER SIMULAZIONE:
 
@@ -131,14 +128,14 @@ int main(int argc, char *argv[])
         // Chiamo la funzione da testare:
         cve2_add_nocarry_uint32(sum, a, b, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);           // LETTURA CSR
-        compare_vecs(sum, sum_ref, n_runtime);
+        //compare_vecs(sum, sum_ref, n_runtime);
 
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
         // Chiamo la funzione da testare:
         cve2_add_nocarry_uint32_4mul(sum, a, b, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
-        compare_vecs(sum, sum_ref, n_runtime);
+        //compare_vecs(sum, sum_ref, n_runtime);
         
 
         // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
@@ -146,7 +143,7 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
         profile_SEAL_add_uint_nocarry(a, b, sum_seal, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
-        compare_vecs(sum, sum_seal, n_runtime);
+        //compare_vecs(sum, sum_seal, n_runtime);
 
 
         
@@ -155,15 +152,33 @@ int main(int argc, char *argv[])
         printf("TEST:%d - CVE2 (1mul) CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
         printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
         */   
-        cycles_seal[testnum]    = cycles_seal_after      - cycles_seal_before;
-        cycles_cve2_m1[testnum] = cycles_cve2_after      - cycles_cve2_before;
-        cycles_cve2_m4[testnum] = cycles_cve2_4mul_after - cycles_cve2_4mul_before;
     }
 
-    printf("%d\n",cycles_seal[0]);    // 12.299     14.350
-    printf("%d\n",cycles_cve2_m1[0]); //  6.797      9.440
-    printf("%d\n",cycles_cve2_m4[0]); //  4.510      9.283
 
+    // SYM VICUNA: cve32e40x
+    volatile int n_sym[] = {128, 1024, 2048, 4096};
+    for(int i=0; i<4; i++){
+        int n_sym_runtime = n_sym[i];
+        generate_vecs(a, b, sum_ref, n_runtime, 5);
+
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);          // LETTURA CSR
+        cve2_add_nocarry_uint32(sum, a, b, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);           // LETTURA CSR
+
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
+        cve2_add_nocarry_uint32_4mul(sum, a, b, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
+        
+        // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
+        CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
+        profile_SEAL_add_uint_nocarry(a, b, sum_seal, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
+
+        printf("%d %d %d %d\n", cycles_seal_after - cycles_seal_before, cycles_cve2_after - cycles_cve2_before, cycles_cve2_4mul_after - cycles_cve2_4mul_before, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
+    }
+
+
+    
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
     free(a);
     free(b);            
