@@ -156,10 +156,10 @@ int main(int argc, char *argv[])
 
 
     // SYM VICUNA: cve32e40x
-    volatile int n_sym[] = {128, 1024, 2048, 4096};
+    volatile int n_sym[4] = {128, 1024, 2048, 4096};
     for(int i=0; i<4; i++){
-        int n_sym_runtime = n_sym[i];
-        generate_vecs(a, b, sum_ref, n_runtime, 5);
+        volatile int n_sym_runtime = n_sym[i];
+        generate_vecs(a, b, sum_ref, n_sym_runtime, 5);
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);          // LETTURA CSR
         cve2_add_nocarry_uint32(sum, a, b, n_sym_runtime);
@@ -174,7 +174,7 @@ int main(int argc, char *argv[])
         profile_SEAL_add_uint_nocarry(a, b, sum_seal, n_sym_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
 
-        printf("%d %d %d %d\n", cycles_seal_after - cycles_seal_before, cycles_cve2_after - cycles_cve2_before, cycles_cve2_4mul_after - cycles_cve2_4mul_before, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
+        printf("%d %d %d\n", cycles_seal_after - cycles_seal_before, cycles_cve2_after - cycles_cve2_before, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
     }
 
 

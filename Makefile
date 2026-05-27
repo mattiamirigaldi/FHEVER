@@ -144,7 +144,7 @@ config-vicuna:
 			VREG_W=$(VREG_W) \
 			VMEM_W=$(VMEM_W) \
 			VPORT_POLICY=$(VPORT_POLICY) \
-			VPROC_PIPELINES=$$VPROC_PIPELINES \
+			VPROC_PIPELINES="$$VPROC_PIPELINES" \
 			VPROC_CONFIG_PKG=$(VPROC_CONFIG_PKG); \
 	else \
 		echo "Vicuna configuration: VPROC_CONFIG=$(VPROC_CONFIG)"; \
