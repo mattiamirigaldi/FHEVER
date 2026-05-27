@@ -58,10 +58,6 @@ XHEEP_CACHE ?= build/xheep_cache.pickle
 VICUNA_DIR		 := $(mkfile_path)/hw/vendor/TU_Wien_vicuna
 VPROC_CONFIG_PKG ?= $(VICUNA_DIR)/rtl/vproc_config.sv
 VPROC_CONFIG     ?= compact
-VREG_W			 ?= 512
-VLANE_W			 ?= 256
-VMEM_W			 ?= 128
-VPORT_POLICY	 ?= some
 
 # Compiler options are 'gcc' (default) and 'clang'
 COMPILER ?= gcc
@@ -127,16 +123,35 @@ environment.yml: python-requirements.txt
 ## @section Installation
 
 ## Configures Vicuna core by running its internal makefile
+## @param VPROC_CONFIG=[compact(default),dual,triple,legacy] OR all of VREG_W,VMEM_W,VPORT_POLICY,VPROC_PIPELINES
 .PHONY: config-vicuna
 config-vicuna:
-	@echo "Running config-vicuna"
-	$(MAKE) -f $(VICUNA_DIR)/config.mk $(VPROC_CONFIG_PKG) \
-		VPROC_CONFIG=$(VPROC_CONFIG) \
-		VREG_W=$(VREG_W) \
-		VLANE_W=$(VLANE_W) \
-		VMEM_W=$(VMEM_W) \
-		VPORT_POLICY=$(VPORT_POLICY) \
-		VPROC_CONFIG_PKG=$(VPROC_CONFIG_PKG)
+	@if [ -n "$(VREG_W)$(VMEM_W)$(VPORT_POLICY)$(VPROC_PIPELINES)" ]; then \
+		if [ -z "$(VREG_W)" ] || [ -z "$(VMEM_W)" ] || [ -z "$(VPORT_POLICY)" ]; then \
+			missing=""; \
+			[ -z "$(VREG_W)" ] && missing="$$missing VREG_W"; \
+			[ -z "$(VMEM_W)" ] && missing="$$missing VMEM_W"; \
+			[ -z "$(VPORT_POLICY)" ] && missing="$$missing VPORT_POLICY"; \
+			echo "error: explicit Vicuna configuration requires all parameters:$$missing" >&2; \
+			exit 1; \
+		fi; \
+		if [ -z "$(VPROC_PIPELINES)" ]; then \
+			echo "VPROC_PIPELINES parameter not set, using default one"; \
+			VPROC_PIPELINES="$(VMEM_W):VLSU,VALU,VMUL,VSLD,VELEM"; \
+		fi; \
+		echo "Vicuna configuration: VREG_W=$(VREG_W) VMEM_W=$(VMEM_W) VPORT_POLICY=$(VPORT_POLICY) VPROC_PIPELINES=$$VPROC_PIPELINES"; \
+		$(MAKE) -f $(VICUNA_DIR)/config.mk $(VPROC_CONFIG_PKG) \
+			VREG_W=$(VREG_W) \
+			VMEM_W=$(VMEM_W) \
+			VPORT_POLICY=$(VPORT_POLICY) \
+			VPROC_PIPELINES=$$VPROC_PIPELINES \
+			VPROC_CONFIG_PKG=$(VPROC_CONFIG_PKG); \
+	else \
+		echo "Vicuna configuration: VPROC_CONFIG=$(VPROC_CONFIG)"; \
+		$(MAKE) -f $(VICUNA_DIR)/config.mk $(VPROC_CONFIG_PKG) \
+			VPROC_CONFIG=$(VPROC_CONFIG) \
+			VPROC_CONFIG_PKG=$(VPROC_CONFIG_PKG); \
+	fi
 
 ## Generates mcu files core-v-mini-mcu files and build the design with fusesoc
 ## @param CPU=[cv32e20(default),cv32e40p,cv32e40x,cv32e40px]
@@ -421,6 +436,3 @@ clean-app: app-restore
 
 ## Removes the CMake build folder and the HW build folder
 clean-all: app-restore clean-sim
-
-# Include
-include $(VICUNA_DIR)/config.mk
