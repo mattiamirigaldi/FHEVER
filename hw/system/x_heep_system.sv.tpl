@@ -239,34 +239,108 @@ ${pad.core_v_mini_mcu_bonding}
 
     .pend_vreg_wr_map_o ()
 );
-assign vcore_xif.issue_valid         = host_xif.issue_valid;
-assign host_xif.issue_ready          = vcore_xif.issue_ready;
-assign vcore_xif.issue_req.instr     = host_xif.issue_req.instr;
-assign vcore_xif.issue_req.mode      = host_xif.issue_req.mode;
-assign vcore_xif.issue_req.id        = host_xif.issue_req.id;
-assign vcore_xif.issue_req.rs        = host_xif.issue_req.rs;
-assign vcore_xif.issue_req.rs_valid  = host_xif.issue_req.rs_valid;
-assign host_xif.issue_resp.accept    = vcore_xif.issue_resp.accept;
-assign host_xif.issue_resp.writeback = vcore_xif.issue_resp.writeback;
-assign host_xif.issue_resp.dualwrite = vcore_xif.issue_resp.dualwrite;
-assign host_xif.issue_resp.dualread  = vcore_xif.issue_resp.dualread;
-assign host_xif.issue_resp.loadstore = vcore_xif.issue_resp.loadstore;
-assign host_xif.issue_resp.exc       = vcore_xif.issue_resp.exc;
+// XIF issue one-entry buffer: breaks combinational loop CPU <-> Vicuna
+logic issue_buf_valid_q;
+logic [31:0] issue_instr_q;
+logic [1:0]  issue_mode_q;
+logic [3:0]  issue_id_q;
+logic [2:0][31:0] issue_rs_q;
+logic [2:0] issue_rs_valid_q;
+
+logic issue_fire;
+
+assign issue_fire = issue_buf_valid_q & host_xif.issue_valid & vcore_xif.issue_ready;
+
+always_ff @(posedge clk_i or negedge rst_ni) begin
+  if (!rst_ni) begin
+    issue_buf_valid_q <= 1'b0;
+    issue_instr_q     <= '0;
+    issue_mode_q      <= '0;
+    issue_id_q        <= '0;
+    issue_rs_q        <= '0;
+    issue_rs_valid_q  <= '0;
+  end else begin
+    if (!issue_buf_valid_q && host_xif.issue_valid) begin
+      issue_buf_valid_q <= 1'b1;
+      issue_instr_q     <= host_xif.issue_req.instr;
+      issue_mode_q      <= host_xif.issue_req.mode;
+      issue_id_q        <= host_xif.issue_req.id;
+      issue_rs_q        <= host_xif.issue_req.rs;
+      issue_rs_valid_q  <= host_xif.issue_req.rs_valid;
+    end else if (issue_fire) begin
+      issue_buf_valid_q <= 1'b0;
+    end
+  end
+end
+
+assign vcore_xif.issue_valid         = issue_buf_valid_q & host_xif.issue_valid;
+assign host_xif.issue_ready          = issue_fire;
+
+assign vcore_xif.issue_req.instr     = issue_instr_q;
+assign vcore_xif.issue_req.mode      = issue_mode_q;
+assign vcore_xif.issue_req.id        = issue_id_q;
+assign vcore_xif.issue_req.rs        = issue_rs_q;
+assign vcore_xif.issue_req.rs_valid  = issue_rs_valid_q;
+
+assign host_xif.issue_resp.accept    = issue_fire ? vcore_xif.issue_resp.accept    : 1'b0;
+assign host_xif.issue_resp.writeback = issue_fire ? vcore_xif.issue_resp.writeback : 1'b0;
+assign host_xif.issue_resp.dualwrite = issue_fire ? vcore_xif.issue_resp.dualwrite : 1'b0;
+assign host_xif.issue_resp.dualread  = issue_fire ? vcore_xif.issue_resp.dualread  : '0;
+assign host_xif.issue_resp.loadstore = issue_fire ? vcore_xif.issue_resp.loadstore : 1'b0;
+assign host_xif.issue_resp.exc       = issue_fire ? vcore_xif.issue_resp.exc       : 1'b0;
 
 assign vcore_xif.commit_valid       = host_xif.commit_valid;
 assign vcore_xif.commit.id          = host_xif.commit.id;
 assign vcore_xif.commit.commit_kill = host_xif.commit.commit_kill;
 
-assign host_xif.result_valid   = vcore_xif.result_valid;
-assign vcore_xif.result_ready  = host_xif.result_ready;
-assign host_xif.result.id      = vcore_xif.result.id;
-assign host_xif.result.data    = vcore_xif.result.data;
-assign host_xif.result.rd      = vcore_xif.result.rd;
-assign host_xif.result.we      = vcore_xif.result.we;
-assign host_xif.result.exc     = vcore_xif.result.exc;
-assign host_xif.result.exccode = vcore_xif.result.exccode;
-assign host_xif.result.err     = vcore_xif.result.err;
-assign host_xif.result.dbg     = vcore_xif.result.dbg;
+// XIF result one-entry buffer: breaks combinational loop Vicuna result_if <-> CV32E40X result_ready/result_source
+logic        result_buf_valid_q;
+logic [3:0]  result_id_q;
+logic [31:0] result_data_q;
+logic [4:0]  result_rd_q;
+logic [0:0]  result_we_q;
+logic        result_exc_q;
+logic [5:0]  result_exccode_q;
+logic        result_err_q;
+logic        result_dbg_q;
+
+assign vcore_xif.result_ready = !result_buf_valid_q || host_xif.result_ready;
+
+always_ff @(posedge clk_i or negedge rst_ni) begin
+  if (!rst_ni) begin
+    result_buf_valid_q <= 1'b0;
+    result_id_q        <= '0;
+    result_data_q      <= '0;
+    result_rd_q        <= '0;
+    result_we_q        <= '0;
+    result_exc_q       <= 1'b0;
+    result_exccode_q   <= '0;
+    result_err_q       <= 1'b0;
+    result_dbg_q       <= 1'b0;
+  end else begin
+    if (vcore_xif.result_ready) begin
+      result_buf_valid_q <= vcore_xif.result_valid;
+      result_id_q        <= vcore_xif.result.id;
+      result_data_q      <= vcore_xif.result.data;
+      result_rd_q        <= vcore_xif.result.rd;
+      result_we_q        <= vcore_xif.result.we;
+      result_exc_q       <= vcore_xif.result.exc;
+      result_exccode_q   <= vcore_xif.result.exccode;
+      result_err_q       <= vcore_xif.result.err;
+      result_dbg_q       <= vcore_xif.result.dbg;
+    end
+  end
+end
+
+assign host_xif.result_valid   = result_buf_valid_q;
+assign host_xif.result.id      = result_id_q;
+assign host_xif.result.data    = result_data_q;
+assign host_xif.result.rd      = result_rd_q;
+assign host_xif.result.we      = result_we_q;
+assign host_xif.result.exc     = result_exc_q;
+assign host_xif.result.exccode = result_exccode_q;
+assign host_xif.result.err     = result_err_q;
+assign host_xif.result.dbg     = result_dbg_q;
 
 assign host_xif.mem_valid         = vcore_xif.mem_valid;
 assign vcore_xif.mem_ready        = host_xif.mem_ready;
