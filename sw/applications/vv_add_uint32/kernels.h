@@ -5,7 +5,7 @@
 
 # define VLMAX 128      // per VLEN = 2048 bit
 
-#define N 1       // FUNZIONA
+//#define N 1       // FUNZIONA
 //#define N 2         // FUNZIONA
 //#define N 3       // FUNZIONA
 //#define N 10          // CASO 1: FUNZIONA
@@ -25,5 +25,6 @@ __attribute__((noinline))  void profile_SEAL_add_uint32(uint32_t *a, uint32_t *b
 void cve2_add_uint32(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n);
 void cve2_add_uint32_subvx_asm_vset(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n);
 void cve2_add_uint32_subvx_4lmul(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n);
-
+void vicuna_add_uint32(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n);
+void vicuna_add_uint32_4mul(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n);
 #endif // KERNELS_H

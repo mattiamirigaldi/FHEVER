@@ -20,6 +20,8 @@
 #include "test_common.h"
 #include "util_print.h"
 
+#include "csr.h"
+
 #if !((defined(SE_ON_SPHERE_M4) || defined(SE_ON_NRF5)) && defined(SE_ENCRYPT_TYPE_SYMMETRIC))
 /**
 Asymmetric test core. If debugging is enabled, throws an error if a test fails.
@@ -87,6 +89,12 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
     printf("            s addr: %p\n", s);
     printf("     ep_small addr: %p\n", ep_small);
     printf("   ntt_s_save addr: %p\n", ntt_s_save);
+    
+    ZZ *tmp             = calloc(n, sizeof(ZZ));  // RICK
+    ZZ *omegaTableShoup = calloc(n, sizeof(ZZ));  // RICK
+    size_t vector_length = 128;
+    
+
 #else
     ZZ s_vec[SE_DEGREE_N / 16];
     int8_t ep_small_vec[SE_DEGREE_N];
@@ -137,6 +145,8 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
     size_t s_size = parms.small_s ? n / 16 : n;
     if (encode_only) clear(s, s_size);
 
+    ZZ *cycles_vicuna_before  = calloc(nprimes, sizeof(ZZ));  // RICK
+    ZZ *cycles_vicuna_after   = calloc(nprimes, sizeof(ZZ));  // RICK
     for (size_t testnum = 0; testnum < 9; testnum++)
     {
         printf("-------------------- Test %lu -----------------------\n", testnum);         
@@ -193,7 +203,7 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
         {
             const Modulus *mod = parms.curr_modulus;
             print_zz(" ***** Modulus", mod->value);
-
+    
 #ifdef SE_ON_NRF5
             ZZ *ntt_ep_save = calloc(n, sizeof(ZZ));  // ntt(reduced(ep)) or reduced(ep)
             ZZ *ntt_e1_save = calloc(n, sizeof(ZZ));
@@ -216,8 +226,13 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
             // if (ntt_e1_ptr) print_poly_full("ntt e1  ", ntt_e1_ptr, n);
 
             // -- Per prime Encode + Encrypt
+            /*
             ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, ntt_u_e1_pte,
-                                     ntt_u_save, ntt_e1_save, pk_c0, pk_c1);
+                                     ntt_u_save, ntt_e1_save, pk_c0, pk_c1);                 */    // RICK
+            CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_before[i]);     // LETTURA CSR
+            vicuna_ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, ntt_u_e1_pte, 
+                                    ntt_u_save, ntt_e1_save, pk_c0,pk_c1, tmp, vector_length, omegaTableShoup);
+            CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_after[i]);     // LETTURA CSR
             print_poly_int64("conj_vals_int      ", conj_vals_int, n);
 
             // -- Debugging
@@ -345,6 +360,10 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
 #endif
 #endif
     delete_parameters(&parms);
+
+    for(int i=0; i<nprimes; i++){
+        printf("%d\n", cycles_vicuna_after[i]-cycles_vicuna_before[i]);         
+    }
 }
 
 /**

@@ -52,6 +52,9 @@ case, 'ntt_roots' may be null (and will be ignored).
 @param[in,out] vec        Input/output polynomial of n ZZ elements
 */
 void ntt_inpl(const Parms *parms, const ZZ *ntt_roots, ZZ *vec);
+void vicuna_ntt_korn_lambiotte_shoup(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms);
+void vicuna_copy(uint32_t *dest, const uint32_t *source, size_t n);
+
 
 /**
 Polynomial multiplication for inputs already in NTT form. 'res' and 'a' may share the same starting
@@ -83,3 +86,7 @@ static inline void poly_mult_mod_ntt_form_inpl(ZZ *a, const ZZ *b, size_t n, con
     // -- Values in NTT form can be multiplied component-wise
     poly_pointwise_mul_mod_inpl(a, b, n, mod);
 }
+
+void vicuna_mul_mod(uint32_t *prod_mod, const uint32_t *a, const uint32_t *b, const Modulus modulus, int n);
+
+void generate_omegaTable_shoup_u32(const uint32_t *omegaTable, uint32_t *omegaTableShoup, size_t n, const Parms *parms);

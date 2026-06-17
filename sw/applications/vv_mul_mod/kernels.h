@@ -9,7 +9,7 @@
 
 
 
-#define N 1           // FUNZIONA
+//#define N 1           // FUNZIONA
 //#define N 2           // FUNZIONA
 //#define N 3           // FUNZIONA
 //#define N 10          // FUNZIONA
@@ -30,6 +30,6 @@ __attribute__((noinline)) void profile_SEAL_mul_mod(const uint32_t *a, const uin
 void cve2_mul_mod(uint32_t *prod_mod, const uint32_t *a, const uint32_t *b, const Modulus modulus, int n);
 void cve2_mul_mod_vmv(uint32_t *prod_mod, const uint32_t *a, const uint32_t *b, const Modulus modulus, int n);
 void cve2_mul_mod_4mul(uint32_t *prod_mod, const uint32_t *a, const uint32_t *b, const Modulus modulus, int n);
-
-
+void vicuna_mul_mod(uint32_t *prod_mod, const uint32_t *a, const uint32_t *b, const Modulus modulus, int n);
+void vicuna_mul_mod_4mul(uint32_t *prod_mod, const uint32_t *a, const uint32_t *b, const Modulus modulus, int n);
 #endif // KERNELS_H

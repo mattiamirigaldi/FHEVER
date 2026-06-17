@@ -15,6 +15,8 @@ API usage.
 #ifndef SE_DISABLE_TESTING_CAPABILITY
 #include "util_print.h"
 
+#include "csr.h"
+
 extern void test_add_uint(void);
 extern void test_mult_uint(void);
 extern void test_add_mod(void);
@@ -44,21 +46,24 @@ int main(void)
     // {
     //     printf("Beginning tests...\n");
     // }
-    printf("Beginning tests...\n");
+    //printf("Beginning tests...\n");                   // RICK
 #ifdef SE_RAND_NRF5
     se_randomness_init();  // required for nrf
 #endif
 
 #ifdef SE_USE_MALLOC
-    const size_t n =  1024, nprimes = 1;
-    // const size_t n =  2048, nprimes = 1;
-    // const size_t n = 4096, nprimes = 3;
+    const size_t n =  1024, nprimes = 1;          // FUNZIONAAAAAAA
+    //const size_t n =  2048, nprimes = 1;            // FAMOSO PROBLEMA NATIVO (dicembre) DI SEAL PER N 2048
+    //const size_t n = 4096, nprimes = 3;
     // const size_t n =  8192, nprimes = 6;
     // const size_t n = 16384, nprimes = 13;
 #else
     const size_t n       = SE_DEGREE_N;
     const size_t nprimes = SE_NPRIMES;
 #endif
+
+    CSR_CLEAR_BITS(CSR_REG_MCOUNTINHIBIT, 0x1);         // ENABLE MCYCLE CSR
+    CSR_WRITE(CSR_REG_MCYCLE, 0);                       // RESET CONTATORE
 
     //test_sample_poly_uniform(n);          
     //test_sample_poly_ternary(n);          
@@ -70,7 +75,7 @@ int main(void)
     //test_barrett_reduce();        
     //test_barrett_reduce_wide();      
 
-    test_add_mod();               
+    //test_add_mod();               
     //test_neg_mod();              
     //test_mul_mod();              
 
@@ -87,7 +92,7 @@ int main(void)
     //test_ckks_encode(n);                               
 
     //// -- Main tests
-    //test_ckks_encode_encrypt_sym(n, nprimes);    
+    test_ckks_encode_encrypt_sym(n, nprimes);    
     //test_ckks_encode_encrypt_asym(n, nprimes);    
 
     //// -- Run these tests to verify api
@@ -99,7 +104,9 @@ int main(void)
     //// test_network_basic();
     //// test_network();
 
-    printf("...done with all tests. All tests passed.\n");
+    //printf("...done with all tests. All tests passed.\n");        // RICK
+    printf("Y\n");
+
     exit(0);
 }
 

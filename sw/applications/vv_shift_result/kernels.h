@@ -16,7 +16,7 @@
 //#define N 128
 //#define N 1024        // CASO 2: FUNZIONA
 //#define N 2048        // CASO 3: FUNZIONA
-#define N 4096        // CASO 4: FUNZIONA
+//#define N 4096        // CASO 4: FUNZIONA
 
 // SCALARE:
 __attribute__((noinline)) void profile_SEAL_shift_result(uint32_t *a, uint32_t *shift_seal, uint32_t q, int n);
@@ -26,4 +26,6 @@ void cve2_shift_result(const uint32_t *shift, const uint32_t *a, const uint32_t 
 void cve2_shift_result_subvx_asm_vset(const uint32_t *shift, const uint32_t *a, const uint32_t q, int n);
 void cve2_shift_result_subvx_4lmul(const uint32_t *shift, const uint32_t *a, const uint32_t q, int n);
 
+void vicuna_shift_result(const uint32_t *shift, const uint32_t *a, const uint32_t q, int n);
+void vicuna_shift_result_4lmul(const uint32_t *shift, const uint32_t *a, const uint32_t q, int n);
 #endif // KERNELS_H

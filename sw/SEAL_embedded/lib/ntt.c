@@ -109,6 +109,24 @@ void ntt_lazy_inpl(const Parms *parms, const MUMO *ntt_fast_roots, ZZ *vec)
 }
 #else
 
+
+///////////////////////////////////////////////////
+// RICK: FUNCTION TO GENERATE ROOT FOR MUL SHOUP //
+///////////////////////////////////////////////////
+static inline uint32_t shoup_precompute_u32(uint32_t w, uint32_t q) {
+    return (uint32_t)((((uint64_t)w) << 32) / q);
+}
+void generate_omegaTable_shoup_u32(const uint32_t *omegaTable, uint32_t *omegaTableShoup, size_t n, const Parms *parms) {
+    uint32_t q = parms->curr_modulus->value;
+
+    for (size_t i = 0; i < n; i++) {
+        omegaTableShoup[i] = shoup_precompute_u32(omegaTable[i], q);
+    }
+}
+
+
+
+
 /**
 Performs a negacyclic in-place NTT using the Harvey butterfly. Only used if SE_NTT_FAST is not
 defined.
@@ -187,6 +205,918 @@ void ntt_inpl(const Parms *parms, const ZZ *ntt_roots, ZZ *vec)
     ntt_non_lazy_inpl(parms, ntt_roots, vec);
 #endif
 }
+
+
+void vicuna_copy(uint32_t *dest, const uint32_t *source, size_t n){
+    asm volatile(
+        "mv t0, %[n]\n"              // t0 = elementi rimanenti
+
+        "1:\n"
+        "vsetvli t1, t0, e32, m1\n"         // t1 = vl
+        "vle32.v v0, (%[input])\n"          // v0     = input
+        "vse32.v v0, (%[output])\n"         // output = v0 
+
+        "slli t2, t1, 2\n"                  // byte = vl * 4
+        "add %[input], %[input], t2\n"      // input += vl*4
+        "add %[output], %[output], t2\n"    // x += vl*4
+        "sub t0, t0, t1\n"                  // n -= vl
+
+        "bnez t0, 1b\n"                     // loop
+        : [input] "+r" (source), [output] "+r" (dest)
+        : [n] "r" (n)
+        : "t0", "t1", "t2", "v0", "memory"
+    );
+}
+
+void vicuna_ntt_korn_lambiotte_shoup(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms) {
+    uint32_t *x = output;
+    uint32_t *y = tmp;
+
+    const size_t p = n;
+    int m = 1;
+
+    uint32_t w;
+    Modulus *mod = parms->curr_modulus;
+    uint32_t q = mod->value;
+    uint32_t const_ratio_0 = parms->curr_modulus->const_ratio[0];
+    uint32_t const_ratio_1 = parms->curr_modulus->const_ratio[1];
+    uint32_t q_meno1 = q-1;
+    
+
+    
+    // COPIO "INPUT" IN "X":
+    asm volatile(
+        "mv t0, %[n]\n"              // t0 = elementi rimanenti
+
+        "1:\n"
+        "vsetvli t1, t0, e32, m1\n"         // t1 = vl
+        "vle32.v v0, (%[input])\n"          // v0     = input
+        "vse32.v v0, (%[output])\n"         // output = v0 
+
+        "slli t2, t1, 2\n"                  // byte = vl * 4
+        "add %[input], %[input], t2\n"      // input += vl*4
+        "add %[output], %[output], t2\n"    // x += vl*4
+        "sub t0, t0, t1\n"                  // n -= vl
+
+        "bnez t0, 1b\n"                     // loop
+        : [input] "+r" (input), [output] "+r" (x)
+        : [n] "r" (n)
+        : "t0", "t1", "t2", "v0", "memory"
+    );
+    x = output;
+    y = tmp;
+
+
+    
+    // STAGE "A":
+    w = omegaTable[1];
+    uint32_t w_shoup = omegaTableShoup[1];
+    for (size_t i = 0; i < p; i += 2 * vector_length) {
+        uint32_t *y_ptr = &y[i];
+        asm volatile(
+            "vsetvli t0, %[vector_lenght], e32, m1\n"
+
+            // LOAD V = x[i/2 + k + p/2]
+            "srai t5, %[i], 1\n"            // t5 = i / 2
+            "add  t5, t5, %[p_half]\n"      // t5 = p/2 + i/2
+            "slli t5, t5, 2\n"              // t5 = p/2 + i/2 * 4 byte
+            "add  t5, %[x], t5\n"           // t5 = & x[p/2 + i/2]
+            "vle32.v v2, (t5)\n"            // v2 = V = x[i/2+p/2, i/2+p/2 +1, i/2+p/2 +2, ..., i/2+p/2 +127]
+            
+
+            // BUTTERFLY:
+            // 1) MUL MOD SHOUP:      T = V * W   mod q             
+            "vmulhu.vx v1, v2, %[w_shoup]\n"    // v1[i] = 32MSB(V*Wshoup)
+            "vmul.vx v3, v2, %[w]\n"            // v3[i] = 32LSB(V*W)
+            "vmul.vx v4, v1, %[q]\n"            // v4[i] = 32LSB( 32MSB(V*Wshoup) * q )
+            
+            "vsub.vv v3, v3, v4\n"
+            //"vsub.vv v3, v4, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q )
+            
+            "vmsgtu.vx v0, v3, %[q_meno1]\n"    // v0[i] = 0/1
+            
+            "vsub.vx v3, v3, %[q], v0.t\n" //TRUCCO MATTIA
+            //"vsub.vx v5, v0, x0\n"              // v5[i] = 0/F 
+            //"vand.vx v6, v5, %[q]\n"            // v6[i] = 0/q 
+            //"vsub.vv v3, v6, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q ) - 0/q
+            
+
+            // LOAD U = x[i/2 + k]
+            "srai t4, %[i], 1\n"            // t4 = i / 2
+            "slli t4, t4, 2\n"              // t4 = (i / 2) * 4 byte
+            "add  t4, %[x], t4\n"           // t4 = & x[i / 2]
+            "vle32.v v1, (t4)\n"            // v1 = U = x[i/2, i/2+1, i/2+2, ..., i/2+127]
+
+                                            // FIN QUI:
+                                            // v3[i] = T = V * W   mod q
+                                            // v1[i] = U
+            
+            // BUTTERFLY:
+            // 2) ADD MOD:      r1 = u + t mod Q
+            "vadd.vv v4, v1, v3\n"
+            "vmsgtu.vx v0, v4, %[q_meno1]\n"
+            
+            "vsub.vx v4, v4, %[q], v0.t\n" //TRUCCO MATTIA
+            //"vsub.vx v5, v0, x0\n"
+            //"vand.vx v2, v5, %[q]\n" 
+            //"vsub.vv v2, v2, v4\n"
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+
+            // BUTTERFLY:
+            // 3) SUB MOD:
+            "vmsgtu.vv v0, v3, v1\n"        // mask = T > U
+            
+            "vsub.vv  v5, v1, v3\n"
+            ////"vsub.vv  v4, v1, v3\n"
+            //"vsub.vv  v4, v3, v1\n"         // v4[i] = U - T, 
+            
+            "vadd.vx v5, v5, %[q], v0.t\n" //TRUCCO MATTIA
+            //"vsub.vx  v5, v0, x0\n"         // v5[i] = 0 - mask
+            //"vand.vx  v5, v5, %[q]\n"       // v5[i] = q se T > U, altrimenti 0
+            //"vadd.vv  v4, v4, v5\n"         // v4[i] = R2
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+                                            // v4[i] = R2 = U - T mod q
+            
+            // STRIDED STORE:                                
+            //"slli t2, %[i], 2\n"        // t2 = i * 4 byte
+            //"add  t2, %[y], t2\n"       // t2 = &y[i]
+            "mv t2, %[y]\n"             // t2 = &y[0]
+            "li   t3, 8\n"              // stride = 2 * sizeof(uint32_t) = 8 byte
+            "vsse32.v v4, (t2), t3\n"   // y[i + 2k  ] = R1 = v2[k]
+            "addi t2, t2, 4\n"          // t2 = &y[i+1]
+            "vsse32.v v5, (t2), t3\n"
+            ////"vsse32.v v4, (t2), t3\n"   // y[i + 2k+1] = R2 = v4[k]
+            
+            :
+            : [x] "r"(x), [y] "r"(y_ptr), [i] "r"(i), [w] "r"(w), [w_shoup] "r"(w_shoup), [vector_lenght] "r"(vector_length),
+              [q] "r"(q), [q_meno1] "r"(q_meno1), [p_half] "r"(p >> 1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+            : "t0", "t2", "t3", "t4", "t5", "v0","v1","v2","v3","v4","v5","v6","memory"
+        );
+        //strided_store_r1_r2_to_ram(&y[i], vector_length);                            
+    }
+    
+    // SWAP x <-> y
+    uint32_t *swap_tmp = x;
+    x = y;
+    y = swap_tmp;    
+                                          
+
+
+    
+    // STAGE "B":
+    m = 2;
+    while (m < vector_length) {
+
+        uint32_t w_vec[vector_length];                                  // TO DO: LO POSSO SPOSTARE FUORI DA WHILE (se si fallo anche nelle altre tre funzioni: F_mulmod, F_store)
+        uint32_t w_shoup_vec[vector_length];                            // TO DO: LO POSSO SPOSTARE FUORI DA WHILE (se si fallo anche nelle altre tre funzioni: F_mulmod, F_store)
+        for (size_t k = 0; k < vector_length; k++) {
+            size_t index = m + (k % m);
+            w_vec[k]       = omegaTable[index];
+            w_shoup_vec[k] = omegaTableShoup[index];
+        }
+
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            int n_remaining = vector_length;
+            uint32_t *u_ptr = &x[i >> 1];
+            uint32_t *v_ptr = &x[(i >> 1) + (p >> 1)];
+            uint32_t *y_ptr = &y[i];
+            const uint32_t *w_ptr = w_vec;
+            const uint32_t *w_shoup_ptr = w_shoup_vec;
+
+            asm volatile(
+                "vsetvli t0, %[vector_length], e32, m1\n"
+                // LOAD V, W:
+                "vle32.v v2, (%[v])\n"          // v2[i] = V
+                "vle32.v v4, (%[w])\n"          // v4[i]m= W
+                "vle32.v v6, (%[w_shoup])\n"    // v6[i]m= W_SHOUP
+
+
+                // BUTTERFLY:
+                // 1) MUL MOD SHOUP:      T = V * W   mod q
+                "vmulhu.vv v1, v2, v6\n"            // v1[i] = 32MSB(V*Wshoup)
+                "vmul.vv v3, v2, v4\n"              // v3[i] = 32LSB(V*W)
+                "vmul.vx v5, v1, %[q]\n"            // v5[i] = 32LSB( 32MSB(V*Wshoup) * q )
+                
+                "vsub.vv v3, v3, v5\n"
+                //"vsub.vv v3, v5, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q )
+                
+                "vmsgtu.vx v0, v3, %[q_meno1]\n"    // v0[i] = 0/1
+                
+                "vsub.vx v3, v3, %[q], v0.t\n" //TRUCCO MATTIA
+                //"vsub.vx v5, v0, x0\n"              // v5[i] = 0/F
+                //"vand.vx v6, v5, %[q]\n"            // v6[i] = 0/q 
+                //"vsub.vv v3, v6, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q ) - 0/q
+                
+                
+                // LOAD U
+                "vle32.v v1, (%[u])\n"                  // FIN QUI:
+                                                        // v3[i] = T  = V * W   mod q
+                                                        // v1[i] = U
+
+                // BUTTERFLY:
+                // 2) ADD MOD:      r1 = u + t mod Q
+                "vadd.vv v4, v1, v3\n"
+                "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                
+                "vsub.vx v4, v4, %[q], v0.t\n" //TRUCCO MATTIA
+                //"vsub.vx v5, v0, x0\n"
+                //"vand.vx v2, v5, %[q]\n" 
+                //"vsub.vv v2, v2, v4\n"
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+
+                // BUTTERFLY:
+                // 3) SUB MOD:
+                "vmsgtu.vv v0, v3, v1\n"        // mask = T > U
+                
+                "vsub.vv  v5, v1, v3\n"
+                ////"vsub.vv  v4, v1, v3\n"
+                //"vsub.vv  v4, v3, v1\n"         // v4[i] = U - T
+                
+                "vadd.vx v5, v5, %[q], v0.t\n" //TRUCCO MATTIA
+                //"vsub.vx  v5, v0, x0\n"         // v5[i] = 0 - mask
+                //"vand.vx  v5, v5, %[q]\n"       // v5[i] = q se T > U, altrimenti 0
+                //"vadd.vv  v4, v4, v5\n"         // v4[i] = R2
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+                                                // v4[i] = R2 = U - T mod q
+                // STRIDED STORE:                                
+                //"slli t2, %[i], 2\n"        // t2 = i * 4 byte
+                //"add  t2, %[y], t2\n"       // t2 = &y[i]
+                "mv t2, %[y]\n"              // t2 = &y[0]
+                "li   t3, 8\n"              // stride = 2 * sizeof(uint32_t) = 8 byte
+                "vsse32.v v4, (t2), t3\n" 
+                ////"vsse32.v v2, (t2), t3\n"   // y[i + 2k  ] = R1 = v2[k]
+                "addi t2, t2, 4\n"          // t2 = &y[i+1]
+                "vsse32.v v5, (t2), t3\n"
+                ////"vsse32.v v4, (t2), t3\n"   // y[i + 2k+1] = R2 = v4[k]
+
+                : [u] "+r"(u_ptr), [v] "+r"(v_ptr), [w] "+r"(w_ptr), [w_shoup] "+r"(w_shoup_ptr), [y] "+r"(y_ptr)
+                : [q] "r"(q), [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1), [vector_length] "r"(vector_length), 
+                  [stride] "r"(8), [i] "r"(i)   // stride 2 * 4 byte
+                : "t0", "t1", "t2", "t3", "v0","v1","v2","v3","v4","v5","v6","v7","memory"
+            );
+            // STORE:
+            //strided_store_r1_r2_to_ram(y_ptr, vector_length);          
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+    
+
+
+    
+    // STAGE "C":
+    m = vector_length;
+    while (m < n) {
+        for (size_t i = 0; i < m / vector_length; i++) {
+            size_t index = i * vector_length;
+            const uint32_t *w_ptr = &omegaTable[index + m];
+            const uint32_t *w_shoup_ptr = &omegaTableShoup[index + m];
+
+            
+            for (size_t j = 0; j < n / (2 * m); j++) {
+                size_t n_remaining = vector_length;
+                uint32_t *u_ptr = &x[index + j * m];
+                uint32_t *v_ptr = &x[index + j * m + n / 2];
+                uint32_t *y_ptr = &y[(index + j * m) << 1];
+
+                asm volatile(
+                    "vsetvli t0, %[vl], e32, m1\n"   
+                    // LOAD V, W:
+                    "vle32.v v2, (%[v])\n"
+                    "vle32.v v4, (%[w])\n"
+                    "vle32.v v6, (%[w_shoup])\n"
+                
+
+                    // BUTTERFLY:
+                    // 1) MUL MOD SHOUP:      T = V * W   mod q
+                    //    mul_mod_v2v4_to_v3(mod, vector_length);                                 
+                    "vmulhu.vv v1, v2, v6\n"            // v1[i] = 32MSB(V*Wshoup)
+                    "vmul.vv v3, v2, v4\n"              // v3[i] = 32LSB(V*W)
+                    "vmul.vx v5, v1, %[q]\n"            // v5[i] = 32LSB( 32MSB(V*Wshoup) * q)
+                    
+                    "vsub.vv v3, v3, v5\n"
+                    //"vsub.vv v3, v5, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q)
+                    
+                    "vmsgtu.vx v0, v3, %[q_meno1]\n"    // v0[i] = 0/1
+                    
+                    "vsub.vx v3, v3, %[q], v0.t\n" //TRUCCO MATTIA
+                    //"vsub.vx v5, v0, x0\n"              // v5[i] = 0/F
+                    //"vand.vx v6, v5, %[q]\n"            // v6[i] = 0/q 
+                    //"vsub.vv v3, v6, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q) - 0/q
+                    
+                
+                    // LOAD U:
+                    "vle32.v v1, (%[u])\n"                  // FIN QUI: 
+                                                            // v3[i] = T = V * W   mod q
+                                                            // v1[i] = U
+
+                    // BUTTERFLY:
+                    // 2) ADD MOD:      r1 = u + t mod Q
+                    "vadd.vv v4, v1, v3\n"
+                    "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    
+                    "vsub.vx v4, v4, %[q], v0.t\n"
+                    ////"vsub.vx v2, v4, %[q], v0.t\n" //TRUCCO MATTIA
+                    //"vsub.vx v5, v0, x0\n"
+                    //"vand.vx v2, v5, %[q]\n" 
+                    //"vsub.vv v2, v2, v4\n"
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+
+                    // BUTTERFLY:
+                    // SUB MOD:
+                    // 3) SUB MOD:
+                    "vmsgtu.vv v0, v3, v1\n"        // mask = T > U
+                    
+                    "vsub.vv  v5, v1, v3\n"
+                    ////"vsub.vv  v4, v1, v3\n"
+                    //"vsub.vv  v4, v3, v1\n"         // v4[i] = U - T
+                    
+                    "vadd.vx v5, v5, %[q], v0.t\n"
+                    ////"vadd.vx v4, v4, %[q], v0.t\n" //TRUCCO MATTIA
+                    //"vsub.vx  v5, v0, x0\n"         // v5[i] = 0 - mask
+                    //"vand.vx  v5, v5, %[q]\n"       // v5[i] = q se T > U, altrimenti 0
+                    //"vadd.vv  v4, v4, v5\n"         // v4[i] = R2
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+                                                    // v4[i] = R2 = U - T mod q
+
+                    // STRIDED STORE:                               
+                    //"slli t2, %[i], 2\n"        // t2 = i * 4 byte
+                    //"add  t2, %[y], t2\n"       // t2 = &y[i]
+                    "mv t2, %[y]\n"              // t2 = &y[0]
+                    "li   t3, 8\n"              // stride = 2 * sizeof(uint32_t) = 8 byte
+                    "vsse32.v v4, (t2), t3\n"
+                    ////"vsse32.v v2, (t2), t3\n"   // y[i + 2k  ] = R1 = v2[k]
+                    "addi t2, t2, 4\n"          // t2 = &y[i+1]
+                    "vsse32.v v5, (t2), t3\n"
+                    ////"vsse32.v v4, (t2), t3\n"   // y[i + 2k+1] = R2 = v4[k]                                
+                    
+                    : 
+                    : [u] "r"(u_ptr), [v] "r"(v_ptr), [y] "r"(y_ptr), [w] "r"(w_ptr), [w_shoup] "r"(w_shoup_ptr), [q] "r"(q), [vl] "r"(vector_length), [i] "r"(i),
+                      [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+                    : "t0", "t1", "t2", "t3", "v0","v1","v2","v3","v4","v5","v6","v7", "memory"
+                );
+                // STRIDED STORE (stride 2)
+                //strided_store_r1_r2_to_ram(y_ptr, vector_length);                      
+            }
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+ 
+    // Se il risultato finale è in tmp, lo ricopio in output:
+    if (x != output) {
+        asm volatile(
+            "mv t0, %[n]\n"                     // t0 = elementi rimanenti
+
+            "1:\n"
+            "vsetvli t1, t0, e32, m1\n"         // t1 = vl
+            "vle32.v v0, (%[x])\n"              // v0     = x
+            "vse32.v v0, (%[output])\n"         // output = x 
+
+            "slli t2, t1, 2\n"                  // byte = vl * 4
+            "add %[x], %[x], t2\n"      // input += vl*4
+            "add %[output], %[output], t2\n"    // x += vl*4
+            "sub t0, t0, t1\n"                  // n -= vl
+
+            "bnez t0, 1b\n"                     // loop
+            : [x] "+r" (x), [output] "+r" (output)
+            : [n] "r" (n)
+            : "t0", "t1", "t2", "v0", "memory"
+        );    
+    }                                                                 
+}
+
+/*
+void vicuna_ntt_korn_lambiotte_shoup(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms) {
+    uint32_t *x = output;
+    uint32_t *y = tmp;
+
+    const size_t p = n;
+    int m = 1;
+
+    uint32_t w;
+    Modulus *mod = parms->curr_modulus;
+    uint32_t q = mod->value;
+    uint32_t const_ratio_0 = parms->curr_modulus->const_ratio[0];
+    uint32_t const_ratio_1 = parms->curr_modulus->const_ratio[1];
+    uint32_t q_meno1 = q-1;
+    
+
+    
+    // COPIO "INPUT" IN "X":
+    asm volatile(
+        "mv t0, %[n]\n"              // t0 = elementi rimanenti
+
+        "1:\n"
+        "vsetvli t1, t0, e32, m1\n"         // t1 = vl
+        "vle32.v v0, (%[input])\n"          // v0     = input
+        "vse32.v v0, (%[output])\n"         // output = v0 
+
+        "slli t2, t1, 2\n"                  // byte = vl * 4
+        "add %[input], %[input], t2\n"      // input += vl*4
+        "add %[output], %[output], t2\n"    // x += vl*4
+        "sub t0, t0, t1\n"                  // n -= vl
+
+        "bnez t0, 1b\n"                     // loop
+        : [input] "+r" (input), [output] "+r" (x)
+        : [n] "r" (n)
+        : "t0", "t1", "t2", "v0", "memory"
+    );
+    x = output;
+    y = tmp;
+
+
+    printf("Stage A: w=%u w_shoup=%u q=%u\n", w, omegaTableShoup, q);
+    // STAGE "A":
+    w = omegaTable[1];
+    uint32_t w_shoup = omegaTableShoup[1];
+    for (size_t i = 0; i < p; i += 2 * vector_length) {
+        uint32_t *y_ptr = &y[i];
+        asm volatile(
+            "vsetvli t0, %[vector_lenght], e32, m1\n"
+
+            // LOAD V = x[i/2 + k + p/2]
+            "srai t5, %[i], 1\n"            // t5 = i / 2
+            "add  t5, t5, %[p_half]\n"      // t5 = p/2 + i/2
+            "slli t5, t5, 2\n"              // t5 = p/2 + i/2 * 4 byte
+            "add  t5, %[x], t5\n"           // t5 = & x[p/2 + i/2]
+            "vle32.v v2, (t5)\n"            // v2 = V = x[i/2+p/2, i/2+p/2 +1, i/2+p/2 +2, ..., i/2+p/2 +127]
+            
+
+            // BUTTERFLY:
+            // 1) MUL MOD SHOUP:      T = V * W   mod q             
+            "vmulhu.vx v1, v2, %[w_shoup]\n"    // v1[i] = 32MSB(V*Wshoup)
+            "vmul.vx v3, v2, %[w]\n"            // v3[i] = 32LSB(V*W)
+            "vmul.vx v4, v1, %[q]\n"            // v4[i] = 32LSB( 32MSB(V*Wshoup) * q )
+            
+            "vsub.vv v3, v3, v4\n"
+            //"vsub.vv v3, v4, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q )
+            
+            "vmsgtu.vx v0, v3, %[q_meno1]\n"    // v0[i] = 0/1
+            
+            "vsub.vx v3, v3, %[q], v0.t\n" //TRUCCO MATTIA
+            //"vsub.vx v5, v0, x0\n"              // v5[i] = 0/F 
+            //"vand.vx v6, v5, %[q]\n"            // v6[i] = 0/q 
+            //"vsub.vv v3, v6, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q ) - 0/q
+            
+
+            // LOAD U = x[i/2 + k]
+            "srai t4, %[i], 1\n"            // t4 = i / 2
+            "slli t4, t4, 2\n"              // t4 = (i / 2) * 4 byte
+            "add  t4, %[x], t4\n"           // t4 = & x[i / 2]
+            "vle32.v v1, (t4)\n"            // v1 = U = x[i/2, i/2+1, i/2+2, ..., i/2+127]
+
+                                            // FIN QUI:
+                                            // v3[i] = T = V * W   mod q
+                                            // v1[i] = U
+            
+            // BUTTERFLY:
+            // 2) ADD MOD:      r1 = u + t mod Q
+            "vadd.vv v4, v1, v3\n"
+            "vmsgtu.vx v0, v4, %[q_meno1]\n"
+            
+            "vsub.vx v4, v4, %[q], v0.t\n" //TRUCCO MATTIA
+            //"vsub.vx v5, v0, x0\n"
+            //"vand.vx v2, v5, %[q]\n" 
+            //"vsub.vv v2, v2, v4\n"
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+
+            // BUTTERFLY:
+            // 3) SUB MOD:
+            ////"vmsgtu.vv v0, v3, v1\n"        // mask = T > U
+            "vmsgtu.vv v0, v3, v1\n"
+
+            ////"vsub.vv  v5, v1, v3\n"
+            ////"vsub.vv  v4, v1, v3\n"
+            //"vsub.vv  v4, v3, v1\n"         // v4[i] = U - T, 
+            "vmv.v.v v5, v1\n"
+            "vadd.vx v5, v5, %[q], v0.t\n"
+
+            ////"vadd.vx v5, v5, %[q], v0.t\n" //TRUCCO MATTIA
+            //"vsub.vx  v5, v0, x0\n"         // v5[i] = 0 - mask
+            //"vand.vx  v5, v5, %[q]\n"       // v5[i] = q se T > U, altrimenti 0
+            //"vadd.vv  v4, v4, v5\n"         // v4[i] = R2
+                                            // FIN QUI:
+                                            // v3[i] = T  = V * W   mod q
+                                            // v1[i] = U
+                                            // v2[i] = R1 = U + T mod q
+                                            // v4[i] = R2 = U - T mod q
+            "vsub.vv v5, v5, v3\n"
+            
+            
+            // STRIDED STORE:                                
+            //"slli t2, %[i], 2\n"        // t2 = i * 4 byte
+            //"add  t2, %[y], t2\n"       // t2 = &y[i]
+            "mv t2, %[y]\n"             // t2 = &y[0]
+            "li   t3, 8\n"              // stride = 2 * sizeof(uint32_t) = 8 byte
+            "vsse32.v v4, (t2), t3\n"   // y[i + 2k  ] = R1 = v2[k]
+            "addi t2, t2, 4\n"          // t2 = &y[i+1]
+            "vsse32.v v5, (t2), t3\n"
+            ////"vsse32.v v4, (t2), t3\n"   // y[i + 2k+1] = R2 = v4[k]
+            
+            :
+            : [x] "r"(x), [y] "r"(y_ptr), [i] "r"(i), [w] "r"(w), [w_shoup] "r"(w_shoup), [vector_lenght] "r"(vector_length),
+              [q] "r"(q), [q_meno1] "r"(q_meno1), [p_half] "r"(p >> 1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+            : "t0", "t2", "t3", "t4", "t5", "v0","v1","v2","v3","v4","v5","v6","memory"
+        );
+        //strided_store_r1_r2_to_ram(&y[i], vector_length);                            
+    }
+    
+    // SWAP x <-> y
+    uint32_t *swap_tmp = x;
+    x = y;
+    y = swap_tmp;    
+    //print_poly("dopo stage A:", x, n);                                     
+
+
+    
+    // STAGE "B":
+    m = 2;
+    while (m < vector_length) {
+
+        uint32_t w_vec[vector_length];                                  // TO DO: LO POSSO SPOSTARE FUORI DA WHILE (se si fallo anche nelle altre tre funzioni: F_mulmod, F_store)
+        uint32_t w_shoup_vec[vector_length];                            // TO DO: LO POSSO SPOSTARE FUORI DA WHILE (se si fallo anche nelle altre tre funzioni: F_mulmod, F_store)
+        for (size_t k = 0; k < vector_length; k++) {
+            size_t index = m + (k % m);
+            w_vec[k]       = omegaTable[index];
+            w_shoup_vec[k] = omegaTableShoup[index];
+        }
+
+        for (size_t i = 0; i < p; i += 2 * vector_length) {
+            int n_remaining = vector_length;
+            uint32_t *u_ptr = &x[i >> 1];
+            uint32_t *v_ptr = &x[(i >> 1) + (p >> 1)];
+            uint32_t *y_ptr = &y[i];
+            const uint32_t *w_ptr = w_vec;
+            const uint32_t *w_shoup_ptr = w_shoup_vec;
+
+            asm volatile(
+                "vsetvli t0, %[vector_length], e32, m1\n"
+                // LOAD V, W:
+                "vle32.v v2, (%[v])\n"          // v2[i] = V
+                "vle32.v v4, (%[w])\n"          // v4[i]m= W
+                "vle32.v v6, (%[w_shoup])\n"    // v6[i]m= W_SHOUP
+
+
+                // BUTTERFLY:
+                // 1) MUL MOD SHOUP:      T = V * W   mod q
+                "vmulhu.vv v1, v2, v6\n"            // v1[i] = 32MSB(V*Wshoup)
+                "vmul.vv v3, v2, v4\n"              // v3[i] = 32LSB(V*W)
+                "vmul.vx v5, v1, %[q]\n"            // v5[i] = 32LSB( 32MSB(V*Wshoup) * q )
+                
+                "vsub.vv v3, v3, v5\n"
+                //"vsub.vv v3, v5, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q )
+                
+                "vmsgtu.vx v0, v3, %[q_meno1]\n"    // v0[i] = 0/1
+                
+                "vsub.vx v3, v3, %[q], v0.t\n" //TRUCCO MATTIA
+                //"vsub.vx v5, v0, x0\n"              // v5[i] = 0/F
+                //"vand.vx v6, v5, %[q]\n"            // v6[i] = 0/q 
+                //"vsub.vv v3, v6, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q ) - 0/q
+                
+                
+                // LOAD U
+                "vle32.v v1, (%[u])\n"                  // FIN QUI:
+                                                        // v3[i] = T  = V * W   mod q
+                                                        // v1[i] = U
+
+                // BUTTERFLY:
+                // 2) ADD MOD:      r1 = u + t mod Q
+                "vadd.vv v4, v1, v3\n"
+                "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                
+                "vsub.vx v4, v4, %[q], v0.t\n" //TRUCCO MATTIA
+                //"vsub.vx v5, v0, x0\n"
+                //"vand.vx v2, v5, %[q]\n" 
+                //"vsub.vv v2, v2, v4\n"
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+
+                // BUTTERFLY:
+                // 3) SUB MOD:
+                ////"vmsgtu.vv v0, v3, v1\n"        // mask = T > U
+                "vmsgtu.vv v0, v3, v1\n"
+
+                ////"vsub.vv  v5, v1, v3\n"
+                ////"vsub.vv  v4, v1, v3\n"
+                //"vsub.vv  v4, v3, v1\n"         // v4[i] = U - T
+                "vmv.v.v v5, v1\n"
+                "vadd.vx v5, v5, %[q], v0.t\n"
+
+                ////"vadd.vx v5, v5, %[q], v0.t\n" //TRUCCO MATTIA
+                //"vsub.vx  v5, v0, x0\n"         // v5[i] = 0 - mask
+                //"vand.vx  v5, v5, %[q]\n"       // v5[i] = q se T > U, altrimenti 0
+                //"vadd.vv  v4, v4, v5\n"         // v4[i] = R2
+                                                // FIN QUI:
+                                                // v3[i] = T  = V * W   mod q
+                                                // v1[i] = U
+                                                // v2[i] = R1 = U + T mod q
+                                                // v4[i] = R2 = U - T mod q
+                "vsub.vv v5, v5, v3\n"
+            
+                // STRIDED STORE:                                
+                //"slli t2, %[i], 2\n"        // t2 = i * 4 byte
+                //"add  t2, %[y], t2\n"       // t2 = &y[i]
+                "mv t2, %[y]\n"              // t2 = &y[0]
+                "li   t3, 8\n"              // stride = 2 * sizeof(uint32_t) = 8 byte
+                "vsse32.v v4, (t2), t3\n" 
+                ////"vsse32.v v2, (t2), t3\n"   // y[i + 2k  ] = R1 = v2[k]
+                "addi t2, t2, 4\n"          // t2 = &y[i+1]
+                "vsse32.v v5, (t2), t3\n"
+                ////"vsse32.v v4, (t2), t3\n"   // y[i + 2k+1] = R2 = v4[k]
+
+                : [u] "+r"(u_ptr), [v] "+r"(v_ptr), [w] "+r"(w_ptr), [w_shoup] "+r"(w_shoup_ptr), [y] "+r"(y_ptr)
+                : [q] "r"(q), [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1), [vector_length] "r"(vector_length), 
+                  [stride] "r"(8), [i] "r"(i)   // stride 2 * 4 byte
+                : "t0", "t1", "t2", "t3", "v0","v1","v2","v3","v4","v5","v6","v7","memory"
+            );
+            // STORE:
+            //strided_store_r1_r2_to_ram(y_ptr, vector_length);          
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+    //print_poly("dopo stage B:", x, n);                                     
+
+
+    
+    // STAGE "C":
+    m = vector_length;
+    while (m < n) {
+        for (size_t i = 0; i < m / vector_length; i++) {
+            size_t index = i * vector_length;
+            const uint32_t *w_ptr = &omegaTable[index + m];
+            const uint32_t *w_shoup_ptr = &omegaTableShoup[index + m];
+
+            
+            for (size_t j = 0; j < n / (2 * m); j++) {
+                size_t n_remaining = vector_length;
+                uint32_t *u_ptr = &x[index + j * m];
+                uint32_t *v_ptr = &x[index + j * m + n / 2];
+                uint32_t *y_ptr = &y[(index + j * m) << 1];
+
+                asm volatile(
+                    "vsetvli t0, %[vl], e32, m1\n"   
+                    // LOAD V, W:
+                    "vle32.v v2, (%[v])\n"
+                    "vle32.v v4, (%[w])\n"
+                    "vle32.v v6, (%[w_shoup])\n"
+                
+
+                    // BUTTERFLY:
+                    // 1) MUL MOD SHOUP:      T = V * W   mod q
+                    //    mul_mod_v2v4_to_v3(mod, vector_length);                                 
+                    "vmulhu.vv v1, v2, v6\n"            // v1[i] = 32MSB(V*Wshoup)
+                    "vmul.vv v3, v2, v4\n"              // v3[i] = 32LSB(V*W)
+                    "vmul.vx v5, v1, %[q]\n"            // v5[i] = 32LSB( 32MSB(V*Wshoup) * q)
+                    
+                    "vsub.vv v3, v3, v5\n"
+                    //"vsub.vv v3, v5, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q)
+                    
+                    "vmsgtu.vx v0, v3, %[q_meno1]\n"    // v0[i] = 0/1
+                    
+                    "vsub.vx v3, v3, %[q], v0.t\n" //TRUCCO MATTIA
+                    //"vsub.vx v5, v0, x0\n"              // v5[i] = 0/F
+                    //"vand.vx v6, v5, %[q]\n"            // v6[i] = 0/q 
+                    //"vsub.vv v3, v6, v3\n"              // v3[i] = 32LSB(V*W) - 32LSB( 32MSB(V*Wshoup) * q) - 0/q
+                    
+                
+                    // LOAD U:
+                    "vle32.v v1, (%[u])\n"                  // FIN QUI: 
+                                                            // v3[i] = T = V * W   mod q
+                                                            // v1[i] = U
+
+                    // BUTTERFLY:
+                    // 2) ADD MOD:      r1 = u + t mod Q
+                    "vadd.vv v4, v1, v3\n"
+                    "vmsgtu.vx v0, v4, %[q_meno1]\n"
+                    
+                    "vsub.vx v4, v4, %[q], v0.t\n"
+                    ////"vsub.vx v2, v4, %[q], v0.t\n" //TRUCCO MATTIA
+                    //"vsub.vx v5, v0, x0\n"
+                    //"vand.vx v2, v5, %[q]\n" 
+                    //"vsub.vv v2, v2, v4\n"
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+
+                    // BUTTERFLY:
+                    // SUB MOD:
+                    // 3) SUB MOD:
+                    ////"vmsgtu.vv v0, v3, v1\n"        // mask = T > U
+                    "vmsgtu.vv v0, v3, v1\n"
+
+                    ////"vsub.vv  v5, v1, v3\n"
+                    ////"vsub.vv  v4, v1, v3\n"
+                    //"vsub.vv  v4, v3, v1\n"         // v4[i] = U - T
+                    "vmv.v.v v5, v1\n"
+                    "vadd.vx v5, v5, %[q], v0.t\n"
+
+                    ////"vadd.vx v5, v5, %[q], v0.t\n"
+                    ////"vadd.vx v4, v4, %[q], v0.t\n" //TRUCCO MATTIA
+                    //"vsub.vx  v5, v0, x0\n"         // v5[i] = 0 - mask
+                    //"vand.vx  v5, v5, %[q]\n"       // v5[i] = q se T > U, altrimenti 0
+                    //"vadd.vv  v4, v4, v5\n"         // v4[i] = R2
+                                                    // FIN QUI:
+                                                    // v3[i] = T  = V * W   mod q
+                                                    // v1[i] = U
+                                                    // v2[i] = R1 = U + T mod q
+                                                    // v4[i] = R2 = U - T mod q
+                    "vsub.vv v5, v5, v3\n"
+                    
+                    // STRIDED STORE:                               
+                    //"slli t2, %[i], 2\n"        // t2 = i * 4 byte
+                    //"add  t2, %[y], t2\n"       // t2 = &y[i]
+                    "mv t2, %[y]\n"              // t2 = &y[0]
+                    "li   t3, 8\n"              // stride = 2 * sizeof(uint32_t) = 8 byte
+                    "vsse32.v v4, (t2), t3\n"
+                    ////"vsse32.v v2, (t2), t3\n"   // y[i + 2k  ] = R1 = v2[k]
+                    "addi t2, t2, 4\n"          // t2 = &y[i+1]
+                    "vsse32.v v5, (t2), t3\n"
+                    ////"vsse32.v v4, (t2), t3\n"   // y[i + 2k+1] = R2 = v4[k]                                
+                    
+                    : 
+                    : [u] "r"(u_ptr), [v] "r"(v_ptr), [y] "r"(y_ptr), [w] "r"(w_ptr), [w_shoup] "r"(w_shoup_ptr), [q] "r"(q), [vl] "r"(vector_length), [i] "r"(i),
+                      [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+                    : "t0", "t1", "t2", "t3", "v0","v1","v2","v3","v4","v5","v6","v7", "memory"
+                );
+                // STRIDED STORE (stride 2)
+                //strided_store_r1_r2_to_ram(y_ptr, vector_length);                      
+            }
+        }
+        // SWAP x <-> y
+        uint32_t *swap_tmp = x;
+        x = y;
+        y = swap_tmp;
+
+        m <<= 1;
+    }
+    //print_poly("dopo stage C:", x, n);                                     
+
+    // Se il risultato finale è in tmp, lo ricopio in output:
+    if (x != output) {
+        asm volatile(
+            "mv t0, %[n]\n"                     // t0 = elementi rimanenti
+
+            "1:\n"
+            "vsetvli t1, t0, e32, m1\n"         // t1 = vl
+            "vle32.v v0, (%[x])\n"              // v0     = x
+            "vse32.v v0, (%[output])\n"         // output = x 
+
+            "slli t2, t1, 2\n"                  // byte = vl * 4
+            "add %[x], %[x], t2\n"      // input += vl*4
+            "add %[output], %[output], t2\n"    // x += vl*4
+            "sub t0, t0, t1\n"                  // n -= vl
+
+            "bnez t0, 1b\n"                     // loop
+            : [x] "+r" (x), [output] "+r" (output)
+            : [n] "r" (n)
+            : "t0", "t1", "t2", "v0", "memory"
+        );    
+    }                                                                 
+}
+*/
+
+void vicuna_mul_mod(uint32_t *prod_mod, const uint32_t *a, const uint32_t *b, const Modulus modulus, int n)
+{
+    int      n_rimanenti   = n;  
+    uint32_t q             = modulus.value;
+    uint32_t q_meno1       = q-1;
+    uint32_t const_ratio_0 = modulus.const_ratio[0];
+    uint32_t const_ratio_1 = modulus.const_ratio[1];
+    
+                          
+    const uint32_t *a_ptr = a;      // puntatore alla RAM del vettore input   
+    const uint32_t *b_ptr = b;      // puntatore alla RAM del vettore input   
+    uint32_t       *prod_mod_ptr = prod_mod;      // puntatore alla RAM del vettore bar_res (risultato)
+    
+    asm volatile(                               // volatile dice al compilatore di non ottimizzare perchè lavoriamo sui registri  
+        "1:\n"                                  // etichetta (label) di inizio loop
+        "blez %[n_rimanenti], 2f\n"             // se n_rimanenti  > 0  continua 
+                                                // se n_rimanenti <= 0  salta alla label "2" (f=forward) 
+
+        // SET VL:
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+        // LOAD:
+        "vle32.v v3, 0(%[a_ptr])\n"           // v3 = a                        
+        "vle32.v v4, 0(%[b_ptr])\n"           // v4 = b
+
+        // ALGORITHM:
+        // MUL WIDE:
+        "vmul.vv v1, v3, v4\n"                  // v1 = 32LSB( a*b )   diventa input_0 nella barett
+        "vmulhu.vv v2, v3, v4\n"                // v2 = 32MSB( a*b )   diventa input_1 nella barrett
+ 
+        // BARRETT:
+        // ROUND 1:
+        "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+        "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+        "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+        "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+        "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+        
+        "li t5, 1\n"                                                
+        "vadd.vx v5, v5, t5, v0.t\n"
+        //"vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+
+        // ROUND 2:
+        "vmul.vx v4, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+        "vmulhu.vx v3, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+        "vadd.vv v7, v6, v4\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+        "vmsgtu.vv v0, v6, v7\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+        
+        "vadd.vx v3, v3, t5, v0.t\n"
+        ////"vmv.v.v v6, v3\n"
+        ////"vadd.vx v6, v6, t5, v0.t\n"
+        //"vadd.vv v6, v3, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+        
+        "vmul.vx v7, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+        "vadd.vv v7, v7, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+        
+        "vadd.vv v7, v7, v3\n"
+        ////"vadd.vv v7, v7, v6\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+
+        // BARRETT SUBTRACTION:
+        "vmul.vx v7, v7, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+        
+        "vsub.vv v7, v1, v7\n"
+        //"vsub.vv v7, v7, v1\n"                // v11 = tmp = input_0 - tmp
+
+        // SHIFT RESULT ( su tmp = v11 ):
+        "vmsgtu.vx v0, v7, %[q_meno1]\n"       // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                // v0[i] = 0                             se v11[i] <= q-1                                      
+                                               
+        ////"vmv.v.i v1, 0\n"
+        ////"vmerge.vim v1, v1, -1, v0\n"
+        //"vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        
+        ////"vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v7, v7, %[q], v0.t\n" // TRUCCO MATTIA                                        
+        ////"vsub.vv v3, v7, v2\n"
+        //"vsub.vv v3, v2, v7\n"                 // v3[i] = v11 - v2 =  a[i]-q = a[i]-q
+                                                // v3[i] = v11 - v2 =  a[i]-0 = a[i]
+
+        // STORE:
+        "vse32.v v7, 0(%[prod_mod_ptr])\n"     
+        ////"vse32.v v3, 0(%[prod_mod_ptr])\n"     
+
+        // AGGIORNAMENTO PUNTATORI:
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
+        "slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+        "add %[a_ptr], %[a_ptr], t1\n"                  // input_0 = input_0 + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+        "add %[b_ptr], %[b_ptr], t1\n"                  // input_1 = input_1 + vl              =  input_1 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+        "add %[prod_mod_ptr], %[prod_mod_ptr], t1\n"    // prod_mod = prod_mod + vl
+
+        // LOOP:
+        "j 1b\n"                                    // salta alla label "1" (b = backward)
+        "2:\n"                                      // etichetta (label) di fine loop
+        
+        : [n_rimanenti] "+r"(n_rimanenti), [a_ptr] "+r"(a_ptr), [b_ptr] "+r"(b_ptr), [prod_mod_ptr] "+r"(prod_mod_ptr)                                                     // list output operands 
+        : [q] "r" (q), [q_meno1] "r" (q_meno1), [const_ratio_0] "r" (const_ratio_0), [const_ratio_1] "r" (const_ratio_1)
+        : "t0", "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "memory"
+    );
+    return;
+}
+
 
 #if defined(SE_NTT_OTF) || defined(SE_NTT_ONE_SHOT)
 /**

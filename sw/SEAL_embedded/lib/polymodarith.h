@@ -41,6 +41,9 @@ static inline void poly_add_mod_inpl(ZZ *p1, const ZZ *p2, PolySizeType n, const
     for (PolySizeType i = 0; i < n; i++) { add_mod_inpl(&(p1[i]), p2[i], mod); }
 }
 
+void vicuna_add_mod(uint32_t *add_mod, const uint32_t *a, const uint32_t *b, const uint32_t q, int n);
+
+
 /**
 Modular polynomial negation. 'p1' and 'res' may share the same starting address for in-place
 computation.
@@ -68,6 +71,11 @@ static inline void poly_neg_mod_inpl(ZZ *p1, PolySizeType n, const Modulus *mod)
 {
     for (PolySizeType i = 0; i < n; i++) { neg_mod_inpl(&(p1[i]), mod); }
 }
+
+
+void vicuna_neg_mod(const uint32_t *neg, const uint32_t *a, const uint32_t q, int n);
+
+
 
 /**
 Pointwise modular polynomial negation. 'p1' and 'res' may share the same starting address for

@@ -94,7 +94,7 @@ void cve2_add_nocarry_uint32_4mul(uint32_t *sum, const uint32_t *a, const uint32
                                                 // se n_rimanenti <= 0  salta alla label "2" (f=forward)        
 
         // ALGORITHM:
-        "vsetvli t0, %[n_rimanenti], e32, m4\n"     
+        "vsetvli t0, %[n_rimanenti], e32, m4\n"    
         "vle32.v v0, 0(%[a_ptr])\n"                 
         "vle32.v v4, 0(%[b_ptr])\n"                        
         "vadd.vv v8, v0, v4\n"                             

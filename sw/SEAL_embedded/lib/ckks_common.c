@@ -221,6 +221,7 @@ Core functionality for following two reduce_ functions.
 @param[in] mod            Modulus to reduce value by
 @returns                  Reduced value
 */
+/* RICK: questa funzione restituisce tutti 0 a causa del cast: ZZ *coeff_abs_vec = (ZZ *)&coeff_abs;
 ZZ reduce_pte_core(int64_t conj_vals_int, const Modulus *mod)
 {
     uint64_t coeff_abs = (uint64_t)(llabs(conj_vals_int));
@@ -235,6 +236,25 @@ ZZ reduce_pte_core(int64_t conj_vals_int, const Modulus *mod)
 
     return val;
 }
+*/
+ZZ reduce_pte_core(int64_t conj_vals_int, const Modulus *mod)
+{
+    uint64_t coeff_abs = (uint64_t) llabs(conj_vals_int);
+
+    ZZ coeff_crt = (ZZ)(coeff_abs % mod->value);
+
+    if (conj_vals_int < 0)
+    {
+        if (coeff_crt == 0)
+            return 0;
+        else
+            return mod->value - coeff_crt;
+    }
+    else
+    {
+        return coeff_crt;
+    }
+}
 
 void reduce_set_pte(const Parms *parms, const int64_t *conj_vals_int, ZZ *out)
 {
@@ -243,6 +263,7 @@ void reduce_set_pte(const Parms *parms, const int64_t *conj_vals_int, ZZ *out)
 
     for (size_t i = 0; i < n; i++) { out[i] = reduce_pte_core(conj_vals_int[i], mod); }
 }
+
 
 void reduce_add_pte(const Parms *parms, const int64_t *conj_vals_int, ZZ *out)
 {
@@ -287,40 +308,40 @@ void se_print_relative_positions(const ZZ *st, const SE_PTRS *se_ptrs)
     size_t n = SE_DEGREE_N;
 #endif
     int relativ_pos_int_scaled;             // NOTE: modified %f in %d.%04d
-    printf("\n\tPrinting relative positions (negative value == does not exist)...\n");
+    //printf("\n\tPrinting relative positions (negative value == does not exist)...\n");
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->conj_vals - st) * 10000 / (double)n);                            
-    printf("\t    conj_vals: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));      
+    //printf("\t    conj_vals: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));      
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->conj_vals_int_ptr - st) * 10000 / (double)n);
-    printf("\tconj_vals_int: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
+    //printf("\tconj_vals_int: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->c1_ptr - st) * 10000 / (double)n);                            
-    printf("\t           c1: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
+    //printf("\t           c1: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->c0_ptr - st) * 10000 / (double)n);                             
-    printf("\t           c0: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
+    //printf("\t           c0: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->ntt_pte_ptr - st) * 10000 / (double)n);                        
-    printf("\t      ntt_pte: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
+    //printf("\t      ntt_pte: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->ifft_roots - st) * 10000 / (double)n);      
-    printf("\t   ifft_roots: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
+    //printf("\t   ifft_roots: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->ntt_roots_ptr - st) * 10000 / (double)n);                  
-    printf("\t    ntt_roots: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));      
+    //printf("\t    ntt_roots: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));      
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->index_map_ptr - st) * 10000 / (double)n);            
-    printf("\t    index_map: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
+    //printf("\t    index_map: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
     if (!sym) {
         relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->e1_ptr - st) * 10000 / (double)n);                          
-        printf("\t           e1: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));  
+        //printf("\t           e1: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));  
     }
 
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->ternary - st) * 10000 / (double)n);                      
-    printf("\t      ternary: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
+    //printf("\t      ternary: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));     
     relativ_pos_int_scaled = (int)(((ZZ *)se_ptrs->values - st) * 10000 / (double)n);                               
-    printf("\t       values: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));      
-    printf("\n");
+    //printf("\t       values: %d.%04d\n", relativ_pos_int_scaled / 10000, abs(relativ_pos_int_scaled % 10000));      
+    //printf("\n");
 }
 
 #ifdef SE_USE_MALLOC
@@ -337,6 +358,7 @@ void se_print_addresses(const ZZ *mempool, const SE_PTRS *se_ptrs)
     bool sym = 0;
 #endif
 #endif
+    /*
     printf("\n\tPrinting addresses (nil == does not exist)...\n");
     printf("mempool begin address: %p\n", mempool);
     printf("mempool end   address: %p\n", &(mempool[mempool_size - 1]));
@@ -352,6 +374,7 @@ void se_print_addresses(const ZZ *mempool, const SE_PTRS *se_ptrs)
     printf("\t      ternary: %p\n", se_ptrs->ternary);
     printf("\t       values: %p\n", se_ptrs->values);
     printf("\n");
+    */
 }
 
 #ifdef SE_USE_MALLOC
@@ -384,21 +407,22 @@ void print_ckks_mempool_size(void)
     {
         size_t mempool_size_B  = mempool_size * sizeof(ZZ);
         size_t mempool_size_KB = mempool_size_B / 1024;
-
+        /*
         if (mempool_size_KB)
             //printf("%s %zu KB\n", print_str_curr, mempool_size_KB);                                   
-            printf("%s %lu KB\n", print_str_curr, mempool_size_KB);                                     // NOTE:  modified %zu con %lu perchè mempool_size_*B is a variable of type size_t (unsigned long) 
+            printf("%s %lu KB\n", print_str_curr, mempool_size_KB);     // RICK                                    // NOTE:  modified %zu con %lu perchè mempool_size_*B is a variable of type size_t (unsigned long) 
         else
-            printf("%s %lu bytes\n", print_str_curr, mempool_size_B);
+            printf("%s %lu bytes\n", print_str_curr, mempool_size_B);   // RICK
 
-        printf("\t( i.e. [(degree = %lu) * (sizeof(ZZ) = %lu bytes) = ", n, sizeof(ZZ));                
+        printf("\t( i.e. [(degree = %lu) * (sizeof(ZZ) = %lu bytes) = ", n, sizeof(ZZ));        */ // RICK        
         
-        int mem_int_scaled = (mempool_size / (double)n)*10000;  
+        int mem_int_scaled = (mempool_size / (double)n)*10000; 
+        /* 
         if (n_size_KB)
             printf("%lu KB] * %d.%04d )\n\n", n_size_KB, mem_int_scaled/10000, abs(mem_int_scaled)%10000);      
         else
             printf("%lu bytes] * %d.%04d )\n\n", n_size_B, mem_int_scaled/10000, abs(mem_int_scaled)%10000);    
-
+                                                                                                */   // RICK
         mempool_size -= n / 2;
         print_str_curr = print_str2;
     }

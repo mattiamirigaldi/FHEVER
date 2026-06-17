@@ -68,13 +68,13 @@ void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
     for(int i = 0; i < n; i++) {
         if (a[i] != a_ref[i]) {
             error_flag = 1;
-            /* TOLTE PER SIMULAZIONE:
-            printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]); */
+            //printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]); 
+            printf("%d:%"PRIu32" %" PRIu32 "\n", i, a[i], a_ref[i]); 
             return;
         }
     }
-    /* TOLTE PER SIMULAZIONE:
-    printf("Test superato!\n");*/
+    //printf("Test superato!\n");
+    printf("Y\n");
 }
 
 
@@ -84,13 +84,15 @@ void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
 
 int main(int argc, char *argv[])
 {
+    /*
     // ALLOCAZIONE DINAMICA DEI VETTORI (che quindi vanno nel heap):
     uint32_t *a        = (uint32_t *) malloc(N * sizeof(uint32_t));   
     uint32_t *b        = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *sum      = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *sum_ref  = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *sum_seal = (uint32_t *) malloc(N * sizeof(uint32_t));
-    
+    */
+
     // ALLOCAZIONE VRIABILI PER CYCLES:
     uint32_t cycles_cve2_before, cycles_cve2_after;
     uint32_t cycles_seal_before, cycles_seal_after;
@@ -99,12 +101,14 @@ int main(int argc, char *argv[])
 
     
 
-
+    /*
     // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
     if (a == NULL || b == NULL || sum == NULL || sum_ref == NULL || sum_seal == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
+    */
+    
     
 
 
@@ -112,11 +116,11 @@ int main(int argc, char *argv[])
     CSR_WRITE(CSR_REG_MCYCLE, 0);                       // RESET CONTATORE
 
 
-
+    /*
     // TEST
     volatile int n_runtime = N;                     // PER EVITARE CHE COMPILATORE FACCIA OTTIMIZZAZIONI
     //printf("Testing function: cve2_add_nocarry_uint32() \n");               // TOLTE PER SIMULAZIONE
-    for (int testnum = 0; testnum < 6; testnum++){ 
+    for (int testnum = 5; testnum < 6; testnum++){ 
         //printf("---------- Test %d, N=%d----------\n", testnum, N);       // TOLTE PER SIMULAZIONE:
 
         // Genero i vettori di input ed il risultato atteso:
@@ -128,14 +132,14 @@ int main(int argc, char *argv[])
         // Chiamo la funzione da testare:
         cve2_add_nocarry_uint32(sum, a, b, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);           // LETTURA CSR
-        //compare_vecs(sum, sum_ref, n_runtime);
-
+        compare_vecs(sum, sum_ref, n_runtime);
+        
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
         // Chiamo la funzione da testare:
         cve2_add_nocarry_uint32_4mul(sum, a, b, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
-        //compare_vecs(sum, sum_ref, n_runtime);
+        compare_vecs(sum, sum_ref, n_runtime);
         
 
         // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
@@ -143,49 +147,64 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
         profile_SEAL_add_uint_nocarry(a, b, sum_seal, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
-        //compare_vecs(sum, sum_seal, n_runtime);
+        compare_vecs(sum, sum_seal, n_runtime);
 
 
         
-        /* TOLTE PER SIMULAZIONE:
-        printf("TEST:%d - SEAL        CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
-        printf("TEST:%d - CVE2 (1mul) CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
-        printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
-        */   
+        // TOLTE PER SIMULAZIONE:
+        //printf("TEST:%d - SEAL        CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
+        //printf("TEST:%d - CVE2 (1mul) CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
+        //printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);   
     }
+    */
+    
+    
 
-
+    
     // SYM VICUNA: cve32e40x
     volatile int n_sym[4] = {128, 1024, 2048, 4096};
     for(int i=0; i<4; i++){
         volatile int n_sym_runtime = n_sym[i];
+        uint32_t *a        = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));   
+        uint32_t *b        = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *sum      = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *sum_ref  = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *sum_seal = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
         generate_vecs(a, b, sum_ref, n_sym_runtime, 5);
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);          // LETTURA CSR
         cve2_add_nocarry_uint32(sum, a, b, n_sym_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);           // LETTURA CSR
+        //compare_vecs(sum, sum_ref, n_sym_runtime);
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
         cve2_add_nocarry_uint32_4mul(sum, a, b, n_sym_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
+        //compare_vecs(sum, sum_ref, n_sym_runtime);
         
-        // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
         profile_SEAL_add_uint_nocarry(a, b, sum_seal, n_sym_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
 
         printf("%d %d %d\n", cycles_seal_after - cycles_seal_before, cycles_cve2_after - cycles_cve2_before, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
-    }
-
-
+        free(a);
+        free(b);            
+        free(sum);
+        free(sum_ref);
+        free(sum_seal);
+    } 
     
+    
+
+
+    /*
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
     free(a);
     free(b);            
     free(sum);
     free(sum_ref);
     free(sum_seal);
-
+    */
 
     return EXIT_SUCCESS;
 }

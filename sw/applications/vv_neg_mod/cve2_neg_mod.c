@@ -354,6 +354,94 @@ void cve2_neg_mod_struct(const uint32_t *neg, const uint32_t *a, const uint32_t 
 
 
 
+void vicuna_neg_mod(const uint32_t *neg, const uint32_t *a, const uint32_t q, int n){
+    int n_rimanenti = n;
+    const uint32_t *a_ptr = a;
+    uint32_t *neg_ptr = neg;
+
+    asm volatile(
+        "1:\n"                      // etichetta (label) di inizio loop
+        "blez %[n_rimanenti], 2f\n" // se n_rimanenti  > 0  continua 
+                                    // se n_rimanenti <= 0  salta alla label "2" (f=forward)
+
+        // ALGORTIHM:
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"      // t0 = min(n_rimanenti, VLMAX) = # elementi
+        "vle32.v v1, 0(%[a_ptr])\n"
+        "vmsgtu.vx v0, v1, x0\n"
+
+        "vmv.v.i v2, 0\n"
+        ////"vmerge.vim v2, v2, -1, v0\n"
+        //"vsub.vx v3, v0, x0\n"            // sostituisco con vmv e vmerge
+
+        ////"vrsub.vx v3, v1, %[q]\n"
+        //"vsub.vx v4, v1, %[q]\n"          // sostituisco con vrsub
+
+        "vrsub.vx v2, v1, %[q], v0.t\n" //TRUCCO MATTIA CON VRSUB
+        ////"vand.vv v4, v3, v2\n"
+
+        "vse32.v v2, 0(%[neg_ptr])\n"
+        ////"vse32.v v4, 0(%[neg_ptr])\n"
+        // AGGIORNAMENTO PUNTATORI:
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"  // n_rim   = n_rim - t0   = n_rim - vl  
+        "slli t1, t0, 2\n"                          // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+        "add %[a_ptr], %[a_ptr], t1\n"              // a_ptr   = a_ptr   + vl              =  a_ptr è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+        "add %[neg_ptr], %[neg_ptr], t1\n"          // neg_ptr = neg_ptr + vl
+
+        // LOOP:
+        "j 1b\n"                                    // salta alla label "1" (b = backward)
+        "2:\n"                                      // etichetta (label) di fine loop
+
+        : [n_rimanenti] "+r"(n_rimanenti), [a_ptr] "+r"(a_ptr), [neg_ptr] "+r"(neg_ptr)
+        : [q] "r"(q)
+        : "t0", "t1", "v0", "v1", "v3", "v4", "v6", "memory"
+    );
+    return;
+}
+
+
+void vicuna_neg_mod_4mul(const uint32_t *neg, const uint32_t *a, const uint32_t q, int n){
+    int n_rimanenti = n;
+    const uint32_t *a_ptr = a;
+    uint32_t *neg_ptr = neg;
+
+    asm volatile(
+        "1:\n"                              // etichetta (label) di inizio loop
+        "blez %[n_rimanenti], 2f\n"         // se n_rimaneti   > 0  continua WHILE (n_rimanenti > 0)
+                                            // se n_rimanenti <= 0  salta alla label "2" (f=forward)
+        // ALGORITHM:
+        "vsetvli t0, %[n_rimanenti], e32, m4\n" // t0 = min(n_rimanenti, VLMAX) = # elementi  con LMUL=4
+        "vle32.v v4, 0(%[a_ptr])\n"             // v4-7   = a[i]
+        "vmsgtu.vx v0, v4, x0\n"                // v0-3   = 0 o 1
+        
+        "vmv.v.i v8, 0\n"
+        ////"vmerge.vim v8, v8, -1, v0\n"
+        //"vsub.vx v8, v0, x0\n"                  // sostituisco con vmv e vmerge
+        
+        ////"vrsub.vx v12, v4, %[q]\n"               
+        //"vsub.vx v12, v4, %[q]\n"               // sostituisco con vrsub 
+        
+        "vrsub.vx v8, v4, %[q], v0.t\n" //TRUCCO MATTIA CON VRSUB
+        ////"vand.vv v16, v12, v8\n"                
+        
+        "vse32.v v8, 0(%[neg_ptr])\n"
+        ////"vse32.v v16, 0(%[neg_ptr])\n"
+
+        // AGGIORNAMENTO PUNTATORI:
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"
+        "slli t1, t0, 2\n"
+        "add %[a_ptr], %[a_ptr], t1\n"
+        "add %[neg_ptr], %[neg_ptr], t1\n"
+
+        // loop
+        "j 1b\n"
+        "2:\n"
+
+        : [n_rimanenti] "+r"(n_rimanenti), [a_ptr] "+r"(a_ptr), [neg_ptr] "+r"(neg_ptr)
+        : [q] "r"(q)
+        : "t0", "t1", "v0", "v4", "v8", "v12", "v16", "memory"
+    );
+    return;
+}
 
 
 

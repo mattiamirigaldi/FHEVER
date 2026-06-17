@@ -15,7 +15,7 @@
 // ATTENZIONE: N per NTT inizia da 1024 
 //#define N 1024        // FUNZIONA  
 //#define N 2048        // FUNZIONA cambiare le soglie degli if else
-#define N 4096          // FUNZIONA cambiare le soglie degli if else
+//#define N 4096          // FUNZIONA cambiare le soglie degli if else
 
 
 // SCALARE:
@@ -35,6 +35,12 @@ void cve2_ntt_korn_lambiotte_store(const uint32_t *input, uint32_t *output, uint
 
 void generate_omegaTable_shoup_u32(const uint32_t *omegaTable, uint32_t *omegaTableShoup, size_t n, const Parms *parms);
 void cve2_ntt_korn_lambiotte_shoup(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms);
+
+
+// VETTORIALE - VICUNA:
+void vicuna_ntt_korn_lambiotte_shoup(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms);
+void vicuna_ntt_korn_lambiotte_shoup_4mul(const uint32_t *input, uint32_t *output, uint32_t *tmp, size_t n, size_t vector_length, const uint32_t *omegaTable, const uint32_t *omegaTableShoup, const Parms *parms);
+
 
 //uint32_t mul_mod_shoup_scalare(uint32_t a, uint32_t w, uint32_t w_shoup, uint32_t q);
 

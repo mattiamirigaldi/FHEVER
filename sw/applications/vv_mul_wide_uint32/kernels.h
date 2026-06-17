@@ -7,7 +7,7 @@
 //# define VLMAX 128    // per VLEN = 4096 bit  //     quest'ultimo calcolato automaticamente da VLEN=4096 make mcu-gen
 
 
-#define N 1
+//#define N 1
 //#define N 2
 //#define N 3
 //#define N 10          // CASO 1: FUNZIONA

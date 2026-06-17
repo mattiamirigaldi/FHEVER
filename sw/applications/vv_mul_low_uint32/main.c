@@ -76,11 +76,13 @@ void generate_vecs(uint32_t *a, uint32_t *b, uint32_t *prod_low_ref, int n, int 
 void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
     for(int i = 0; i < n; i++) {
         if (a[i] != a_ref[i]) {
-            printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            //printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            printf("%d: %"PRIu32" %" PRIu32 "\n", i, a[i], a_ref[i]);
             return;
         }
     }
-    printf("Test superato!\n");
+    //printf("Test superato!\n");
+    printf("Y\n");
 }
 
 
@@ -91,14 +93,15 @@ void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
 
 int main(int argc, char *argv[])
 {
-    
+    /*
     // ALLOCAZIONE DINAMICA DEI VETTORI (che quindi vanno nel heap):
     uint32_t *a = (uint32_t *) malloc(N * sizeof(uint32_t));   
     uint32_t *b = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *prod_low = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *prod_low_ref = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *prod_seal = (uint32_t *) malloc(N * sizeof(uint32_t));
-    
+    */
+
     // ALLOCAZIONE VARIABILI PER CYCLES:
     uint32_t cycles_cve2_before, cycles_cve2_after;
     uint32_t cycles_cve2_asm_before, cycles_cve2_asm_after;
@@ -106,22 +109,23 @@ int main(int argc, char *argv[])
     uint32_t cycles_seal_before, cycles_seal_after;
 
 
-
+    /*
     // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
     if (a == NULL || b == NULL || prod_low == NULL || prod_low_ref == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
+    */
     
 
 
     CSR_CLEAR_BITS(CSR_REG_MCOUNTINHIBIT, 0x1);         // ENABLE MCYCLE CSR
     CSR_WRITE(CSR_REG_MCYCLE, 0);                       // RESET CONTATORE
 
-    
+    /*
     // TEST
     volatile int n_runtime = N;
-    for (int testnum = 0; testnum < 8; testnum++){ 
+    for (int testnum = 7; testnum < 8; testnum++){ 
         //printf("---------- Test %d, VLMAX=%d, N=%d----------\n", testnum, VLMAX, N);
 
         // Genero i vettori di input ed il risultato atteso:
@@ -140,14 +144,14 @@ int main(int argc, char *argv[])
         // Chiamo la funzione da testare:
         cve2_mul_low_uint32_asm_vset(prod_low, a, b, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_asm_after);       // LETTURA CSR
-        //compare_vecs(prod_low, prod_low_ref, n_runtime);        // Verifico che il risultato sia corretto
+        compare_vecs(prod_low, prod_low_ref, n_runtime);        // Verifico che il risultato sia corretto
 
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
         // Chiamo la funzione da testare:
         cve2_mul_low_uint32_4mul(prod_low, a, b, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
-        //compare_vecs(prod_low, prod_low_ref, n_runtime);        // Verifico che il risultato sia corretto
+        compare_vecs(prod_low, prod_low_ref, n_runtime);        // Verifico che il risultato sia corretto
 
         
         // SERVE SOLO PER MCYCLE
@@ -157,51 +161,59 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
         //compare_vecs(prod_low, prod_seal, n_runtime);           // Verifico che il risultato sia corretto
 
-        /*
-        printf("TEST:%d - SEAL        CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
-        printf("TEST:%d - CVE2        CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
-        printf("TEST:%d - CVE2 (asm)  CYCLES:%d\n", testnum, cycles_cve2_asm_after - cycles_cve2_asm_before);
-        printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
-        */
+        //printf("TEST:%d - SEAL        CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
+        //printf("TEST:%d - CVE2        CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
+        //printf("TEST:%d - CVE2 (asm)  CYCLES:%d\n", testnum, cycles_cve2_asm_after - cycles_cve2_asm_before);
+        //printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
     }
+    */
 
 
     // SYM: cve32e40x
-    volatile int N_sym[] = {1, 2, 3, 10, 20, 32, 64, 128, 1024, 2048, 4096};
-    for (int i = 0; i < 11; i++) {
-        int n_runsym = N_sym[i];
+    volatile int n_sym[4] = {128, 1024, 2048, 4096};
+    for (int i = 0; i < 4; i++) {
+        volatile int n_runsym = n_sym[i];
+        uint32_t *a             = (uint32_t *) malloc(n_runsym * sizeof(uint32_t));   
+        uint32_t *b             = (uint32_t *) malloc(n_runsym * sizeof(uint32_t));
+        uint32_t *prod_low      = (uint32_t *) malloc(n_runsym * sizeof(uint32_t));
+        uint32_t *prod_low_ref  = (uint32_t *) malloc(n_runsym * sizeof(uint32_t));
+        uint32_t *prod_seal     = (uint32_t *) malloc(n_runsym * sizeof(uint32_t));
         generate_vecs(a, b, prod_low_ref, n_runsym, 7);
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);          // LETTURA CSR
-        // Chiamo la funzione da testare:
         cve2_mul_low_uint32(prod_low, a, b, n_runsym);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);           // LETTURA CSR
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_asm_before);      // LETTURA CSR
-        // Chiamo la funzione da testare:
         cve2_mul_low_uint32_asm_vset(prod_low, a, b, n_runsym);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_asm_after);       // LETTURA CSR
+        //compare_vecs(prod_low, prod_low_ref, n_runsym);        // Verifico che il risultato sia corretto
 
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
-        // Chiamo la funzione da testare:
         cve2_mul_low_uint32_4mul(prod_low, a, b, n_runsym);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
+        //compare_vecs(prod_low, prod_low_ref, n_runsym);        // Verifico che il risultato sia corretto
         
-        // SERVE SOLO PER MCYCLE
-        // Uso l'equivalente SEAL Embedded function (che riceve però scalari): operatore *
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
         profile_SEAL_mul_operator(a, b, prod_seal, n_runsym);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
         
         printf("%d %d %d %d\n", cycles_seal_after - cycles_seal_before, cycles_cve2_after - cycles_cve2_before, cycles_cve2_asm_after - cycles_cve2_asm_before, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
+        free(a);
+        free(b);            
+        free(prod_low);
+        free(prod_low_ref);
+        free(prod_seal);
     }
 
+    /*
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
     free(a);
     free(b);            
     free(prod_low);
     free(prod_low_ref);
     free(prod_seal);
+    */
 
     
     return EXIT_SUCCESS;

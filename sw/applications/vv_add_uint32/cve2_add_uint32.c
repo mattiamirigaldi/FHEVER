@@ -120,7 +120,6 @@ void cve2_add_uint32_subvx_asm_vset(uint32_t *sum, uint32_t *carry, const uint32
 
 
 
-
 void cve2_add_uint32_subvx_4lmul(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n){
     int n_rimanenti = n;                        
     const uint32_t *a_ptr   = a;                // puntatore alla RAM del vettore a   (addendo 1)
@@ -161,4 +160,97 @@ void cve2_add_uint32_subvx_4lmul(uint32_t *sum, uint32_t *carry, const uint32_t 
     );
     return;
 
+}
+
+
+
+
+void vicuna_add_uint32(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n)
+{
+    int n_rimanenti = n;                        
+    const uint32_t *a_ptr   = a;                // puntatore alla RAM del vettore a   (addendo 1)
+    const uint32_t *b_ptr   = b;                // puntatore alla RAM del vettore b   (addendo 2)
+    uint32_t *sum_ptr = sum;                    // puntatore alla RAM del vettore sum (risultato)
+    uint32_t *carry_ptr = carry;                // puntatore alla RAM del vettore carry (riporto)
+
+    asm volatile(
+        "1:\n"                      // etichetta (label) di inizio loop
+        "blez %[n_rimanenti], 2f\n" // se n_rimanenti  > 0  continua 
+                                    // se n_rimanenti <= 0  salta alla label "2" (f=forward)
+
+        // ALGORTIHM:
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"         // t0 = VL -> vettori composti da vl elementi da 32 bit ciascuno
+        "vle32.v v1, 0(%[a_ptr])\n"                     // carica il vettore a nel registro v1 (dalla memoria puntata da a1)
+        "vle32.v v2, 0(%[b_ptr])\n"                     // carica il vettore b nel registro v2 (dalla memoria puntata da a2)
+        "vadd.vv v3, v1, v2\n"                          // v3 = v1 + v2 (pointwise addition senza carry)
+        "vmsgtu.vv v0, v1, v3\n"                        // ATTENZIONE DEST DELLA "vmsgtu.vv" DEVE ESSERE V0       
+                                                        // se v1[i] >  v3[i] -> v0[i]= 1   su 1 bit
+                                                        // se v1[i] <= v3[i] -> v0[i]= 0 
+        "vmv.v.i v4, 0\n"
+        "vmerge.vim v4, v4, 1, v0\n"
+        "vse32.v v3, 0(%[sum_ptr])\n"                   // salva il vettore v3 nella RAM puntata da sum_ptr (*sum)
+        "vse32.v v4, 0(%[carry_ptr])\n"
+        // AGGIORNAMENTO PUNTATORI:
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"  // n_rim     = n_rim - t0   = n_rim - vl  
+        "slli t1, t0, 2\n"                          // t1        = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+        "add %[a_ptr], %[a_ptr], t1\n"              // a_ptr     = a_ptr   + vl              =  a_ptr è un puntatore a memoria quindi lo devo aggiornare usando il # di byte
+        "add %[b_ptr], %[b_ptr], t1\n"              // b_ptr     = b_ptr   + vl              =  a_ptr è un puntatore a memoria quindi lo devo aggiornare usando il # di byte  
+        "add %[sum_ptr], %[sum_ptr], t1\n"          // sum_ptr   = sum_ptr + vl
+        "add %[carry_ptr], %[carry_ptr], t1\n"      // carry_ptr = carry_ptr + vl
+
+        // LOOP:
+        "j 1b\n"                                    // salta alla label "1" (b = backward)
+        "2:\n"                                      // etichetta (label) di fine loop
+
+        : [n_rimanenti] "+r"(n_rimanenti), [a_ptr] "+r"(a_ptr), [b_ptr] "+r"(b_ptr), [sum_ptr] "+r"(sum_ptr), [carry_ptr] "+r"(carry_ptr)
+        : [n] "r"(n)
+        : "t0", "t1", "v0", "v1", "v2", "v3", "v4", "memory"
+    );
+    return;
+}
+
+
+
+void vicuna_add_uint32_4mul(uint32_t *sum, uint32_t *carry, const uint32_t *a, const uint32_t *b, int n)
+{
+    int n_rimanenti = n;                        
+    const uint32_t *a_ptr   = a;                // puntatore alla RAM del vettore a   (addendo 1)
+    const uint32_t *b_ptr   = b;                // puntatore alla RAM del vettore b   (addendo 2)
+    uint32_t *sum_ptr = sum;                    // puntatore alla RAM del vettore sum (risultato)
+    uint32_t *carry_ptr = carry;                // puntatore alla RAM del vettore carry (riporto)
+
+    asm volatile(
+        "1:\n"                      // etichetta (label) di inizio loop
+        "blez %[n_rimanenti], 2f\n" // se n_rimanenti  > 0  continua 
+                                    // se n_rimanenti <= 0  salta alla label "2" (f=forward)
+
+        // ALGORTIHM:
+        "vsetvli t0, %[n_rimanenti], e32, m4\n"         // t0 = VL -> vettori composti da vl elementi da 32 bit ciascuno
+        "vle32.v v4, 0(%[a_ptr])\n"                     // carica il vettore a nel registro v1 (dalla memoria puntata da a1)
+        "vle32.v v8, 0(%[b_ptr])\n"                     // carica il vettore b nel registro v2 (dalla memoria puntata da a2)
+        "vadd.vv v12, v4, v8\n"                          // v3 = v1 + v2 (pointwise addition senza carry)
+        "vmsgtu.vv v0, v4, v12\n"                        // ATTENZIONE DEST DELLA "vmsgtu.vv" DEVE ESSERE V0       
+                                                        // se v1[i] >  v3[i] -> v0[i]= 1   su 1 bit
+                                                        // se v1[i] <= v3[i] -> v0[i]= 0 
+        "vmv.v.i v16, 0\n"
+        "vmerge.vim v16, v16, 1, v0\n"
+        "vse32.v v12, 0(%[sum_ptr])\n"                   // salva il vettore v3 nella RAM puntata da sum_ptr (*sum)
+        "vse32.v v16, 0(%[carry_ptr])\n"
+        // AGGIORNAMENTO PUNTATORI:
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"  // n_rim     = n_rim - t0   = n_rim - vl  
+        "slli t1, t0, 2\n"                          // t1        = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+        "add %[a_ptr], %[a_ptr], t1\n"              // a_ptr     = a_ptr   + vl              =  a_ptr è un puntatore a memoria quindi lo devo aggiornare usando il # di byte
+        "add %[b_ptr], %[b_ptr], t1\n"              // b_ptr     = b_ptr   + vl              =  a_ptr è un puntatore a memoria quindi lo devo aggiornare usando il # di byte  
+        "add %[sum_ptr], %[sum_ptr], t1\n"          // sum_ptr   = sum_ptr + vl
+        "add %[carry_ptr], %[carry_ptr], t1\n"      // carry_ptr = carry_ptr + vl
+
+        // LOOP:
+        "j 1b\n"                                    // salta alla label "1" (b = backward)
+        "2:\n"                                      // etichetta (label) di fine loop
+
+        : [n_rimanenti] "+r"(n_rimanenti), [a_ptr] "+r"(a_ptr), [b_ptr] "+r"(b_ptr), [sum_ptr] "+r"(sum_ptr), [carry_ptr] "+r"(carry_ptr)
+        : [n] "r"(n)
+        : "t0", "t1", "v0", "v4", "v8", "v12", "v16", "memory"
+    );
+    return;
 }

@@ -14,7 +14,7 @@
 //#define N 32
 //#define N 64
 //#define N 128
-#define N 1024        // CASO 2: FUNZIONA
+//#define N 1024        // CASO 2: FUNZIONA
 //#define N 2048        // CASO 3: FUNZIONA
 //#define N 4096        // CASO 4: FUNZIONA
 

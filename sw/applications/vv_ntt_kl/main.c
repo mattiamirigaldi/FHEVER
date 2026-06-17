@@ -79,11 +79,13 @@ void copy_vec(uint32_t *source, uint32_t *dest, int n_runtime) {
 void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
     for(int i = 0; i < n; i++) {
         if (a[i] != a_ref[i]) {
-            printf("Errore alla posizione %d: \n got   =%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            //printf("Errore alla posizione %d: \n got   =%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            printf("%d: %"PRIu32" %" PRIu32 "\n", i, a[i], a_ref[i]);
             return;
         }
     }
-    printf("Test superato!\n");
+    //printf("Test superato!\n");
+    printf("Y\n");
 }
 
 
@@ -105,7 +107,7 @@ int main(int argc, char *argv[])
     
     Parms parms;
     
-    
+    /*
     // ALLOCAZIONE DINAMICA DEI VETTORI (che quindi vanno nel heap):
     // dato che le ntt sono in-place si ha che non posso passargli direttamente "input" 
     // ma devo prima copiare "input" in "vec_seal" e in "vec_cve2"
@@ -125,14 +127,16 @@ int main(int argc, char *argv[])
     uint32_t *y_seal          = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_m1       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_store_m1 = (uint32_t *) malloc(N * sizeof(uint32_t));
-
+    */
     /*
     uint32_t *y_seal_3round = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *y_cve2_mul_m1_3round = (uint32_t *) malloc(N * sizeof(uint32_t));
     */   
 
+    /*
     uint32_t *ntt_roots_shoup       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *tmp2           = (uint32_t *) malloc(N * sizeof(uint32_t));
+    */
 
     /* USATI PER DEBUG MULSHOUP (per capire in quale stage sbagliasse):
     uint32_t *y_cve2_shoup          = (uint32_t *) malloc(N * sizeof(uint32_t));
@@ -149,7 +153,8 @@ int main(int argc, char *argv[])
     uint32_t *out_y2          = (uint32_t *) malloc(3*N * sizeof(uint32_t));
     */
     
-    uint32_t *y_cve2_shoup_cve2    = (uint32_t *) malloc(N * sizeof(uint32_t));
+    //uint32_t *y_cve2_shoup_cve2    = (uint32_t *) malloc(N * sizeof(uint32_t));
+    
     /* USATI PER DEBUG MULSHOUP (per capire in quale stage sbagliasse):
     uint32_t *outStageA_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *outStageB_cve2       = (uint32_t *) malloc(N * sizeof(uint32_t));
@@ -172,17 +177,24 @@ int main(int argc, char *argv[])
     uint32_t cycles_cve2_before, cycles_cve2_after;
     uint32_t cycles_cve2_store_before, cycles_cve2_store_after;
     uint32_t cycles_cve2_shoup_before, cycles_cve2_shoup_after;
+    uint32_t cycles_vicuna_before, cycles_vicuna_after;
 
     uint32_t vec_cycles_mul[23+1];
     uint32_t vec_cycles_scalare[23+1];
-    
+
+    uint32_t cycles_vicuna_shoup_before, cycles_vicuna_shoup_after;
+    uint32_t cycles_vicuna_shoup_4mul_before, cycles_vicuna_shoup_4mul_after;
+
+    /*
     // PER TEST VMULHU.VV:
     uint32_t *fatt1    = (uint32_t *) malloc(4 * sizeof(uint32_t));
     uint32_t *fatt2    = (uint32_t *) malloc(4 * sizeof(uint32_t));
     uint32_t *prod_ref = (uint32_t *) malloc(4 * sizeof(uint32_t));
     uint32_t *prod_obt = (uint32_t *) malloc(4 * sizeof(uint32_t));
+    */
 
-    
+
+    /*
     // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
     if (index_map == NULL || ntt_roots == NULL || input == NULL || vec_seal == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
@@ -204,6 +216,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
+    */
     /*if (y_seal_3round == NULL || vec_cycles_scalare == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
@@ -212,10 +225,12 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }*/
+    /*
     if (y_cve2_shoup_cve2 == NULL || ntt_roots_shoup == NULL || tmp2 == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
+    */
     /* PER DEBUG MULSHOUP:
     if (outStageA == NULL || outStageB == NULL || outStageC == NULL || outStageA_shoup == NULL || outStageB_shoup == NULL || outStageC_shoup == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
@@ -249,7 +264,7 @@ int main(int argc, char *argv[])
     CSR_CLEAR_BITS(CSR_REG_MCOUNTINHIBIT, 0x1);         // ENABLE MCYCLE CSR
     CSR_WRITE(CSR_REG_MCYCLE, 0);                       // RESET CONTATORE
 
-
+    /*
     // TEST
     volatile int n_runtime = N;
 
@@ -270,6 +285,7 @@ int main(int argc, char *argv[])
             printf("N non supportato. Scegliere tra 1024, 2048 o 4096.\n");           
             return EXIT_FAILURE;
     }
+
     
 
     
@@ -278,14 +294,16 @@ int main(int argc, char *argv[])
     ntt_roots_initialize(&parms, ntt_roots);
     generate_omegaTable_shoup_u32(ntt_roots, ntt_roots_shoup, n_runtime, &parms);
     uint32_t q = parms.curr_modulus->value;
-    
+    */
+
+    /*
     for (int testnum = 0; testnum < 8; testnum ++){                                     
-        printf("---------- Test %d, N = %d----------\n", testnum, N);                 
+        //printf("---------- Test %d, N = %d----------\n", testnum, N);                 
 
         // Genero i vettori di input:
         generate_vecs(input, n_runtime, testnum);
         
-                                                                                      
+                                                                                    
         // NTT COOLEY TUKEY SEAL:       
         // Copio "input" in "vec_seal":
         copy_vec(input, vec_seal, n_runtime);
@@ -294,8 +312,8 @@ int main(int argc, char *argv[])
         profile_SEAL_ntt_inpl(&parms, ntt_roots, vec_seal);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);          // LETTURA CSR
         
+
         
-                                                                                      
         // NTT KORN LAMBIOTTE SCALARE:
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
@@ -311,8 +329,8 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_before);
         ntt_korn_lambiotte_seal(x, y_seal, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus);
         CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_after);
-        compare_vecs(y_seal, y, n_runtime);
-        compare_vecs(y_seal, vec_seal, n_runtime);
+        //compare_vecs(y_seal, y, n_runtime);
+        //compare_vecs(y_seal, vec_seal, n_runtime);
         
 
 
@@ -321,6 +339,7 @@ int main(int argc, char *argv[])
         //////////////////////
         ////      M1      ////
         //////////////////////                                                                                     
+        
         // NTT KORN LAMBIOTTE VETTORIALE:       aspettare vsse32.v
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);
@@ -351,7 +370,7 @@ int main(int argc, char *argv[])
         compare_vecs(y, y_cve2_shoup_cve2, n_runtime);
         
 
-        /* ASPETTARE CHE STRIDED STORE VETTORIALE SIA PRONTA:
+        // ASPETTARE CHE STRIDED STORE VETTORIALE SIA PRONTA:
         // Copio "input" in "x":
         copy_vec(input, x, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);
@@ -360,22 +379,28 @@ int main(int argc, char *argv[])
         // ATTENZIONE: prova a fare confronto usando X e non Y (perchè fa swap nella ntt kl)
         compare_vecs(y, y_cve2_m1, n_runtime);
         compare_vecs(x, x, n_runtime);
-        */        
+               
 
-        
+        // NTT KORN LAMBIOTTE VETTORIALE:       usa vsse32.v
+        copy_vec(input, x, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_shoup_before);
+        vicuna_ntt_korn_lambiotte_shoup(x, y_cve2_shoup_cve2, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_shoup_after);
+        compare_vecs(y_seal, y_cve2_shoup_cve2, n_runtime);
+
         ////////////////////////////////
         ////      M1 - 3 ROUND      ////
         ////////////////////////////////
-        /*
+        
         ntt_korn_lambiotte_seal_3round(x, y_seal_3round, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus, vec_cycles_scalare);
         cve2_ntt_korn_lambiotte_mul_mod_3round(x, y_cve2_mul_m1_3round, tmp, n_runtime, VECTOR_LENGTH, ntt_roots, &parms, vec_cycles_mul);
-        */
+        
 
     
         
         
 
-        /* USATO PER CAPIRE DOVE MULSHOUP SBAGLIAVA
+        // USATO PER CAPIRE DOVE MULSHOUP SBAGLIAVA
         ////////////////////////////////
         ////      M1 - 3 OUTPUT     ////
         ////////////////////////////////                                                                       
@@ -425,7 +450,7 @@ int main(int argc, char *argv[])
                 }
             }
         }
-        */
+        
         
 
 
@@ -433,7 +458,7 @@ int main(int argc, char *argv[])
         ////      SHOUP SCALARE      ////
         /////////////////////////////////
         //Modulus *mod = &parms->curr_modulus;
-        /*
+        
         for(int index=0; index < n_runtime; index++){
             uint32_t w = ntt_roots[index];
             uint32_t w_shoup = ntt_roots_shoup[index];
@@ -446,14 +471,14 @@ int main(int argc, char *argv[])
                 }
             }
         }
-        */
+        
 
 
 
         //////////////////////
         ////      M4      ////
         //////////////////////
-        /*
+    
         // Copio "input" in "vec_cve2_m4":
         copy_vec(input, vec_cve2_m4, n_runtime);    
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
@@ -462,11 +487,11 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_after);      // LETTURA CSR
         // Verifico che il risultato sia corretto:
         compare_vecs(vec_cve2_m4, vec_seal, n_runtime);
-        */
+        
 
 
 
-                                                                                    
+                                                                                   
         printf("TEST:%d - CL SCALARE                        CYCLES:%d\n", testnum, cycles_seal_after               - cycles_seal_before);
         printf("TEST:%d - KL SCALARE (funz mie)             CYCLES:%d\n", testnum, cycles_kl_after                 - cycles_kl_before);
         printf("TEST:%d - KL SCALARE (funz SEAL)            CYCLES:%d\n", testnum, cycles_kl_seal_after            - cycles_kl_seal_before);
@@ -498,9 +523,12 @@ int main(int argc, char *argv[])
         printf(" - COPIA OUTPUT:%d\n", vec_cycles_mul[9] - vec_cycles_mul[8]);
         printf("TEST:%d - KL CVE2 STORE         SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_store_after         - cycles_cve2_store_before);
         printf("TEST:%d - KL CVE2 SHOUP + STORE SCALARE (m1)  CYCLES:%d\n", testnum, cycles_cve2_shoup_after         - cycles_cve2_shoup_before);   
+        
         //printf("TEST:%d - CVE2 (m4)      CYCLES:%d\n", testnum, cycles_cve2_4mul_after          - cycles_cve2_4mul_before);
     }
+    */
     
+
     /*
     // TESTO SOLO VMULHU.VV:
     for(int i =0; i<4; i++){
@@ -574,7 +602,82 @@ int main(int argc, char *argv[])
     
 
 
+
+      
+    // SYM VICUNA: cve32e40x
+    volatile int n_sym[3] = {1024, 2048, 4096};
+    for(int i=0; i<3; i++){
+        volatile int n_sym_runtime = n_sym[i];
+        uint16_t *index_map         = (uint16_t *) malloc(n_sym_runtime * sizeof(uint16_t));   
+        uint32_t *ntt_roots         = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));   
+        uint32_t *input             = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));   
+        uint32_t *x                 = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *y                 = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *tmp               = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));  
+        uint32_t *y_seal            = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *y_cve2_shoup_cve2 = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *ntt_roots_shoup   = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
     
+
+        volatile int nprimes;
+        switch (n_sym_runtime) {
+            case 1024: 
+                nprimes = 1;
+                break;
+            case 2048: 
+                nprimes = 1;
+                break;
+            case 4096: 
+                nprimes = 3;
+                break;
+            default:
+                printf("N non supportato. Scegliere tra 1024, 2048 o 4096.\n");           
+                return EXIT_FAILURE;
+        }
+        // ROOTS INITIALIZATION:
+        ckks_setup(n_sym_runtime, nprimes, index_map, &parms);
+        ntt_roots_initialize(&parms, ntt_roots);
+        generate_omegaTable_shoup_u32(ntt_roots, ntt_roots_shoup, n_sym_runtime, &parms);
+        uint32_t q = parms.curr_modulus->value;
+        
+        generate_vecs(input, n_sym_runtime, 7);
+
+        copy_vec(input, x, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_before);
+        ntt_korn_lambiotte_seal(x, y_seal, tmp, n_sym_runtime, VECTOR_LENGTH, ntt_roots, parms.curr_modulus);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_kl_seal_after);
+        
+        
+        copy_vec(input, x, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_shoup_before);
+        vicuna_ntt_korn_lambiotte_shoup(x, y_cve2_shoup_cve2, tmp, n_sym_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_shoup_after);
+        compare_vecs(y_seal, y_cve2_shoup_cve2, n_sym_runtime);
+        
+
+        // CON 4*VECTOR_LENGTH NON FUNZIONA PERCHE' VREG_W FISICO PER LOW-CONFIG-HW=4096 (128 elementi)
+        // CON   VECTOR_LENGTH FUNZIONA
+        copy_vec(input, x, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_shoup_4mul_before);
+        vicuna_ntt_korn_lambiotte_shoup_4mul(x, y_cve2_shoup_cve2, tmp, n_sym_runtime, VECTOR_LENGTH, ntt_roots, ntt_roots_shoup, &parms);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_shoup_4mul_after);
+        compare_vecs(y_seal, y_cve2_shoup_cve2, n_sym_runtime);
+
+        printf("%d %d %d\n", cycles_kl_seal_after - cycles_kl_seal_before, cycles_vicuna_shoup_after - cycles_vicuna_shoup_before, cycles_vicuna_shoup_4mul_after - cycles_vicuna_shoup_4mul_before);
+        free(index_map);
+        free(ntt_roots);
+        free(input);
+        free(x);
+        free(y);
+        free(tmp);
+        free(y_seal);
+        free(y_cve2_shoup_cve2);
+        free(ntt_roots_shoup);  
+    }
+    
+    
+
+    /*
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
     free(index_map);
     free(ntt_roots);
@@ -605,6 +708,6 @@ int main(int argc, char *argv[])
     free(fatt2);
     free(prod_ref);
     free(prod_obt);
-
+    */
     return EXIT_SUCCESS;
 }

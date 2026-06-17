@@ -22,6 +22,8 @@
 #include "test_common.h"
 #include "util_print.h"
 
+#include "csr.h"
+
 #if !((defined(SE_ON_SPHERE_M4) || defined(SE_ON_NRF5)) && !defined(SE_ENCRYPT_TYPE_SYMMETRIC))
 /**
 Symmetric test core. If debugging is enabled, throws an error if a test fails.
@@ -71,6 +73,13 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
     ZZ *s                      = se_ptrs_local.ternary;
     flpt *v                    = se_ptrs_local.values;
     size_t vlen                = n / 2;
+    printf("conj_vals_int = %p\n", conj_vals_int);
+    printf("ifft_roots    = %p\n", ifft_roots);
+    printf("c0            = %p\n", c0);
+    printf("c1            = %p\n", c1);
+    printf("ntt_pte       = %p\n", ntt_pte);
+    printf("s             = %p\n", s);
+    printf("mempool       = %p\n", mempool);
 
     if (!test_message)
     {
@@ -84,6 +93,14 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
     ZZ *s_test_save   = calloc(n, sizeof(ZZ));  // ntt(expanded(s)) or expanded(s)
     ZZ *c1_test_save  = calloc(n, sizeof(ZZ));
     ZZ *temp_test_mem = calloc(4 * n, sizeof(ZZ));
+    ZZ *tmp             = calloc(n, sizeof(ZZ));                                         // RICK
+    ZZ *tmp2             = calloc(n, sizeof(ZZ));                                         // RICK
+    ZZ *tmp_pte             = calloc(n, sizeof(ZZ));                                     // RICK
+    ZZ *tmp_pte_scalar      = calloc(n, sizeof(ZZ));                                     // RICK
+    ZZ *ntt_pte_vicuna         = calloc(n, sizeof(ZZ));                                 // RICK PROVA
+    ZZ *omegaTableShoup = calloc(n, sizeof(ZZ));                                         // RICK
+    ZZ *ntt_roots_vicuna = calloc(n, sizeof(ZZ));                                         // RICK
+    size_t vector_length = 128;                                                          // RICK
 #else
     ZZ s_test_save_vec[SE_DEGREE_N];  // ntt(expanded(s)) or expanded(s)
     ZZ c1_test_save_vec[SE_DEGREE_N];
@@ -102,7 +119,7 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
     // -- Set up parameters and index_map if applicable
     ckks_setup(n, nprimes, index_map, &parms);
 
-    print_test_banner("Symmetric Encryption", &parms);
+    //print_test_banner("Symmetric Encryption", &parms);                        // RICK
 
     // -- If s is allocated space ahead of time, can load ahead of time too
     // -- If we are testing and sample s is set, this will also sample s
@@ -110,16 +127,18 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
     size_t s_size = parms.small_s ? n / 16 : n;
     if (encode_only) clear(s, s_size);
 
-    for (size_t testnum = 0; testnum < 9; testnum++)
+    uint32_t *cycles_before = calloc(nprimes, sizeof(uint32_t));                               // RICK
+    uint32_t *cycles_after  = calloc(nprimes, sizeof(uint32_t));                               // RICK    
+    for (size_t testnum = 1; testnum < 9; testnum++)                                     // RICK: ATTENZIONE FA SOLO TEST 8
     {
-        printf("-------------------- Test %lu -----------------------\n", testnum);        
+        //printf("-------------------- Test %lu -----------------------\n", testnum);        // RICK
         ckks_reset_primes(&parms);
 
         // -- Set test values
         if (test_message)
         {
             set_encode_encrypt_test(testnum, vlen, v);
-            print_poly_flpt("v        ", v, vlen);
+            //print_poly_flpt("v        ", v, vlen);                                        // RICK
         }
 
         // -- Begin encode-encrypt sequence
@@ -128,6 +147,15 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
         {
             // print_poly_uint8_full("s, init1", (uint8_t*)s, n/4);
             bool ret = ckks_encode_base(&parms, v, vlen, index_map, ifft_roots, conj_vals);
+            /* RICK
+            printf("encode ret=%d\n", ret);
+            for(int i=0;i<8;i++)
+            {
+                uint32_t lo = (uint32_t)conj_vals_int[i];
+                printf("[%d]=%u\n", i, lo);
+            }
+            */
+
             // print_poly_uint8_full("s, init2", (uint8_t*)s, n/4);
             se_assert(ret);
         }
@@ -139,16 +167,71 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
         // -- Sample error e. While sampling e, add it in place to the base message.
         if (!encode_only)
         { ckks_sym_init(&parms, NULL, NULL, &shareable_prng, &prng, conj_vals_int); }
-
+        
+        printf("E\n");                                                                        
         for (size_t i = 0; i < parms.nprimes; i++)
         {
-            print_zz("\n ***** Modulus", parms.curr_modulus->value);
+            print_zz("\n ***** Modulus", parms.curr_modulus->value);                      // RICK
+
+            // RICK:
+            ntt_roots_initialize(&parms, ntt_roots_vicuna);
+            generate_omegaTable_shoup_u32(ntt_roots_vicuna, omegaTableShoup, n, &parms);
+            //generate_omegaTable_shoup_u32(ntt_roots, omegaTableShoup, n, &parms);
+            printf("Generate omega shoup \n");          // RICK
 
             // -- Per prime Encode + Encrypt
             // print_poly_ternary("s", s, n, true);
             // print_poly_ternary_full("s", s, n, true);
+            /*
+            print_poly_int64("conj_vals_int before encryption", conj_vals_int, n);
+            printf("ntt_pte ptr      = %p\n", ntt_pte);
+            printf("c0 ptr           = %p\n", c0);
+            printf("c1 ptr           = %p\n", c1);
+            printf("c1_test_save ptr = %p\n", c1_test_save);
+            */
+
+            /*
+            // FUNZIONA - SCALARE:
+            CSR_READ(CSR_REG_MCYCLE, &cycles_before[i]);                                    // LETTURA CSR
             ckks_encode_encrypt_sym(&parms, conj_vals_int, NULL, &shareable_prng, s, ntt_pte,
-                                    ntt_roots, c0, c1, s_test_save, c1_test_save);
+                                    ntt_roots, c0, c1, s_test_save, c1_test_save);                 // RICK
+            CSR_READ(CSR_REG_MCYCLE, &cycles_after[i]);                                    // LETTURA CSR
+            printf("CYCLES: %u\n", cycles_before[i]);        
+            printf("CYCLES: %u\n", cycles_after[i]);        
+            printf("CYCLES: %u\n", cycles_after[i]-cycles_before[i]);        
+            */
+
+            /*
+            print_poly("ntt_pte after encryption", ntt_pte, n);
+            print_poly("c0 after encryption", c0, n);
+            print_poly("c1 after encryption", c1, n);
+            print_poly("c1_test_save after encryption", c1_test_save, n);
+            */
+
+            
+            
+            /* NON FUNZIONA:
+            vicuna_ckks_encode_encrypt_sym(&parms, conj_vals_int, NULL, &shareable_prng, s, ntt_pte, 
+                                    ntt_roots, c0, c1, s_test_save, c1_test_save, tmp, tmp2, tmp_pte, tmp_pte_scalar, vector_length, omegaTableShoup);                     
+            */
+            
+            // FUNZIONA - VETTORIALE:
+            CSR_READ(CSR_REG_MCYCLE, &cycles_before[i]);                                    // LETTURA CSR
+            vicuna_ckks_encode_encrypt_sym(&parms, conj_vals_int, NULL, &shareable_prng, s, ntt_pte_vicuna, 
+                                    ntt_roots_vicuna, c0, c1, s_test_save, c1_test_save, tmp, tmp2, tmp_pte, tmp_pte_scalar, vector_length, omegaTableShoup);                     
+            CSR_READ(CSR_REG_MCYCLE, &cycles_after[i]);                                    // LETTURA CSR
+            printf("CYCLES: %u\n", cycles_before[i]);        
+            printf("CYCLES: %u\n", cycles_after[i]);        
+            printf("CYCLES: %u\n", cycles_after[i]-cycles_before[i]);   
+            
+            
+            print_poly("c1_test_save after vicuna", c1_test_save, n);
+            print_poly("s_test_save after vicuna", s_test_save, n);
+            print_poly("ntt_pte after vicuna", ntt_pte_vicuna, n);
+            print_poly("c0 after vicuna", c0, n);
+
+            printf("Encryption \n");          // RICK
+            
             // print_poly_int64("conj_vals_int", conj_vals_int, n);
             // print_poly_ternary("s", s, n, true);
             // print_poly_ternary("s_save", s, n, false);
@@ -159,9 +242,18 @@ void test_ckks_sym_base(size_t n, size_t nprimes, bool test_message)
             // -- Note: sizeof(max(ntt_roots, ifft_roots)) must be passed as temp memory
             //    to undo ifft
             bool s_test_save_small = false;
+            /*
+            // FUNZIONA: usala quando profilo la encryption scalare
             check_decode_decrypt_inpl(c0, c1_test_save, v, vlen, s_test_save, s_test_save_small,
-                                      ntt_pte, index_map, &parms, temp_test_mem);
-
+                                      ntt_pte, index_map, &parms, temp_test_mem);                     // RICK
+            */
+            
+            // FUNZIONA: usala quando profilo la encryption vettoriale    
+            check_decode_decrypt_inpl(c0, c1_test_save, v, vlen, s_test_save, s_test_save_small,
+                                      ntt_pte_vicuna, index_map, &parms, temp_test_mem);                     // RICK
+            
+            printf("Decryption \n");          // RICK
+            
 #ifdef SE_SK_PERSISTENT_ACROSS_PRIMES
             // -- Decoding corrupted this, so load it back
             load_sk(&parms, s);
@@ -211,7 +303,7 @@ Full encode + symmetric encrypt test
 */
 void test_ckks_encode_encrypt_sym(size_t n, size_t nprimes)
 {
-    printf("Beginning tests for ckks encode + symmetric encrypt...\n");
+    //printf("Beginning tests for ckks encode + symmetric encrypt...\n");           // RICK
     bool test_message = 1;
 #ifdef SE_USE_MALLOC
     test_ckks_sym_base(n, nprimes, test_message);

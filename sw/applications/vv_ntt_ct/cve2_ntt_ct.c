@@ -1966,3 +1966,988 @@ CVE2_NOINLINE void cve2_ntt_full_vrf(const Parms *parms, const uint32_t *restric
     cve2_copy_vrf_to_ram(vec, vec_vrf, n);
 }
 
+
+
+
+
+////////////////////
+//     VICUNA     //
+////////////////////
+void vicuna_ntt_ct(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec) {
+    int n                  = parms->coeff_count;               // n_rimanenti = n = coeff_count  
+    int logn               = parms->logn;                      // logn        = log2(n)
+    uint32_t q             = parms->curr_modulus->value;       // q           = modulus value
+    uint32_t q_meno1       = q-1;
+    uint32_t const_ratio_0 = parms->curr_modulus->const_ratio[0];
+    uint32_t const_ratio_1 = parms->curr_modulus->const_ratio[1];
+    int h = 1;
+    int tt = n / 2;
+    
+
+    const uint32_t *ntt_roots_ptr = ntt_roots;  // puntatore alla RAM del vettore input                         
+    const uint32_t *vec_ptr = vec;              // puntatore alla RAM del vettore input   
+    int n_rimanenti;                            // n_rimanenti = n
+
+    for (size_t i = 0; i < logn; i++, h *= 2, tt /= 2)  // rounds
+    {
+        for (size_t j = 0, kstart = 0; j < h; j++, kstart += 2 * tt)  // groups
+        {
+            n_rimanenti = tt;
+            uint32_t s = ntt_roots[h + j]; 
+            uint32_t *vec_low_ptr  = &vec[kstart];
+            uint32_t *vec_high_ptr = &vec[kstart + tt];
+
+            // ALGORITHM FOR and BUTTERFLY :
+            asm volatile(                               // volatile dice al compilatore di non ottimizzare perchè lavoriamo sui registri  
+                "1:\n"                                  // etichetta (label) di inizio loop
+                "blez %[n_rimanenti], 2f\n"             // se n_rimanenti  > 0  continua 
+                                                        // se n_rimanenti <= 0  salta alla label "2" (f=forward) 
+
+                // SET VL:
+                "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+                // LOAD:
+                "vle32.v v2, 0(%[vec_high_ptr])\n"          // v2 = V = vec[k + tt]
+                
+                // MUL MOD:     V = mul_mod(vec[k + tt], s, mod);
+                // 1) MUL WIDE:
+                "vmul.vx v1, v2, %[s]\n"                  // v1 = 32LSB( V*S )   diventa input_0 nella barett
+                "vmulhu.vx v2, v2, %[s]\n"                // v2 = 32MSB( V*S )   diventa input_1 nella barrett
+                // 2) BARRETT:
+                // 2.1) ROUND 1:
+                "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                
+                
+                "li t5, 1\n"                                                
+                "vadd.vx v5, v5, t5, v0.t\n"
+                //"vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                
+                // 2.2) ROUND 2:
+                "vmul.vx v7, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                "vmulhu.vx v8, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                "vadd.vv v9, v6, v7\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                "vmsgtu.vv v0, v6, v9\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                
+                "vadd.vx v8, v8, t5, v0.t\n" 
+                ////"vmv.v.v v10, v8\n"
+                ////"li t5, 1\n"                                                
+                ////"vadd.vx v10, v8, t5, v0.t\n" 
+                //"vadd.vv v10, v8, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                
+                "vmul.vx v11, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                "vadd.vv v11, v11, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                
+                "vadd.vv v11, v11, v8\n"
+                ////"vadd.vv v11, v11, v10\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                
+                // 2.3) BARRETT SUBTRACTION:
+                "vmul.vx v11, v11, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                
+                "vsub.vv v11, v1, v11\n"
+                //"vsub.vv v11, v11, v1\n"                // v11 = tmp = input_0 - tmp
+                
+                // 2.4) SHIFT RESULT ( su tmp = v11 ):
+                "vmsgtu.vx v0, v11, %[q_meno1]\n"       // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                        // v0[i] = 0                             se v11[i] <= q-1   
+                                                        
+                
+                ////"vmv.v.i v1, 0\n"
+                ////"vmerge.vxm v1, v1, %[q], v0\n"//TRUCCO TOLGO VANDVX Q
+                //"vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                //"vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                
+                "vsub.vx v11, v11, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+                ////"vsub.vv v3, v11, v1\n"
+                //"vsub.vv v3, v2, v11\n"                 // v3[i] = v11 - v2  =  a[i]-q = a[i]-q
+                                                        // v3[i] = v11 - v2  =  a[i]-0 = a[i]
+                                                        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+
+                // LOAD:
+                "vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
+
+                // A QUESTO PUNTO:
+                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U = vec[k]
+
+                // ADD_MOD      vec[k] = add_mod(u, v, mod);       
+                // 1) ADD_NOCARRY_UINT32:
+                "vadd.vv v4, v1, v11\n"  
+                ////"vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
+                
+                // 2) SHIFT_RESULT:
+                "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
+                                                        // v0[i] = 0                             se v4[i] <= q-1                                      
+                
+                ////"vmv.v.i v2, 0\n"
+                ////"vmerge.vxm v2, v2, %[q], v0\n" //TRUCCO TOLGO VANDVX Q
+                //"vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                //"vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                
+                "vsub.vx v4, v4, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+                ////"vsub.vv v4, v4, v2\n"
+                //"vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                        // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+                
+                // A QUESTO PUNTO:
+                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U = vec[k]
+                // v4[i] = add_mod(u, v, mod);    
+
+
+
+                // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
+                // 1) NEG_MOD:
+                "vmsgtu.vx v0, v11, x0\n"
+                ////"vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
+                                            // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
+                
+                "vmv.v.i v2, 0\n"
+                ////"vmerge.vim v2, v2, -1, v0\n" 
+                //"vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
+                                            // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
+                
+                
+                ////"vrsub.vx v5, v11, %[q]\n"
+                ////"vrsub.vx v5, v3, %[q]\n"
+                //"vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
+
+                "vrsub.vx v2, v11, %[q], v0.t\n" // TRUCCO MATTIA CON VRSUB                                                                                                            
+                ////"vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
+                                            // se v2[i] = 0x00000000 -> v2[i] = 0
+                // A QUESTO PUNTO:
+                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U = vec[k]
+                // v4[i] = add_mod(u, v, mod); 
+                // v2[i] = neg_mod(v, mod)
+
+                // 2) ADD_MOD:
+                // 2.1) ADD_NOCARRY_UINT32:
+                "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
+                // 2.2) SHIFT_RESULT:
+                "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
+                                                        // v0[i] = 0                             se v5[i] <= q-1                                      
+                
+                ////"vmv.v.i v6, 0\n"
+                ////"vmerge.vxm v6, v6, %[q], v0\n" // TRUCCO TOLGO VANDVX Q
+                //"vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                //"vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v6[i] = q & v1 = q & 0x00000000 = 0                                  
+                
+                "vsub.vx v5, v5, %[q], v0.t\n" // TRUCCO MATTIA                                                                                                                                                     
+                ////"vsub.vv v5, v5, v6\n"
+                //"vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                        // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+                // A QUESTO PUNTO:
+                // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U               = vec[k]
+                // v4[i] = vec[k]          = add_mod(u, v, mod); 
+                // v2[i] = neg_mod(v, mod)
+                // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
+
+
+                // STORE:
+                "vse32.v v4, 0(%[vec_low_ptr])\n"     
+                "vse32.v v5, 0(%[vec_high_ptr])\n"     
+
+                // AGGIORNAMENTO PUNTATORI:
+                "sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
+                "slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+                "add %[vec_low_ptr], %[vec_low_ptr], t1\n"      // input_0 = input_0 + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+                "add %[vec_high_ptr], %[vec_high_ptr], t1\n"    // input_1 = input_1 + vl              =  input_1 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+
+                // LOOP:
+                "j 1b\n"                                    // salta alla label "1" (b = backward)
+                "2:\n"                                      // etichetta (label) di fine loop
+                
+                : [n_rimanenti] "+r"(n_rimanenti), [vec_low_ptr] "+r"(vec_low_ptr), [vec_high_ptr] "+r"(vec_high_ptr)                                                    // list output operands 
+                : [s] "r" (s), [q] "r" (q), [q_meno1] "r" (q_meno1), [const_ratio_0] "r" (const_ratio_0), [const_ratio_1] "r" (const_ratio_1)
+                : "t0", "t1", "t5", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "memory"
+            );
+
+            /* VERSIONE VECCHIA SENZA TRUCCO MATTIA:
+            // ALGORITHM FOR and BUTTERFLY :
+            asm volatile(                               // volatile dice al compilatore di non ottimizzare perchè lavoriamo sui registri  
+                "1:\n"                                  // etichetta (label) di inizio loop
+                "blez %[n_rimanenti], 2f\n"             // se n_rimanenti  > 0  continua 
+                                                        // se n_rimanenti <= 0  salta alla label "2" (f=forward) 
+
+                // SET VL:
+                "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+                // LOAD:
+                "vle32.v v2, 0(%[vec_high_ptr])\n"          // v2 = V = vec[k + tt]
+                
+                // MUL MOD:     V = mul_mod(vec[k + tt], s, mod);
+                // 1) MUL WIDE:
+                "vmul.vx v1, v2, %[s]\n"                  // v1 = 32LSB( V*S )   diventa input_0 nella barett
+                "vmulhu.vx v2, v2, %[s]\n"                // v2 = 32MSB( V*S )   diventa input_1 nella barrett
+                // 2) BARRETT:
+                // 2.1) ROUND 1:
+                "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+                "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+                "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+                "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+                "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+                
+                
+                "li t5, 1\n"                                                
+                "vadd.vx v5, v5, t5, v0.t\n"
+                //"vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+                
+                // 2.2) ROUND 2:
+                "vmul.vx v7, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+                "vmulhu.vx v8, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+                "vadd.vv v9, v6, v7\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+                "vmsgtu.vv v0, v6, v9\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+                
+                "vmv.v.v v10, v8\n"
+                "li t5, 1\n"                                                
+                "vadd.vx v10, v8, t5, v0.t\n" 
+                //"vadd.vv v10, v8, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+                
+                "vmul.vx v11, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+                "vadd.vv v11, v11, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+                "vadd.vv v11, v11, v10\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+                // 2.3) BARRETT SUBTRACTION:
+                "vmul.vx v11, v11, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+                
+                "vsub.vv v11, v1, v11\n"
+                //"vsub.vv v11, v11, v1\n"                // v11 = tmp = input_0 - tmp
+                
+                // 2.4) SHIFT RESULT ( su tmp = v11 ):
+                "vmsgtu.vx v0, v11, %[q_meno1]\n"       // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                        // v0[i] = 0                             se v11[i] <= q-1                                      
+                "vmv.v.i v1, 0\n"
+                "vmerge.vxm v1, v1, %[q], v0\n"//TRUCCO TOLGO VANDVX Q
+                //"vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                //"vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                
+                "vsub.vv v3, v11, v1\n"
+                //"vsub.vv v3, v2, v11\n"                 // v3[i] = v11 - v2  =  a[i]-q = a[i]-q
+                                                        // v3[i] = v11 - v2  =  a[i]-0 = a[i]
+                                                        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+
+                // LOAD:
+                "vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
+
+                // A QUESTO PUNTO:
+                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U = vec[k]
+
+                // ADD_MOD      vec[k] = add_mod(u, v, mod);       
+                // 1) ADD_NOCARRY_UINT32:
+                "vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
+                // 2) SHIFT_RESULT:
+                "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
+                                                        // v0[i] = 0                             se v4[i] <= q-1                                      
+                
+                "vmv.v.i v2, 0\n"
+                "vmerge.vxm v2, v2, %[q], v0\n" //TRUCCO TOLGO VANDVX Q
+                //"vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                //"vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+                
+                "vsub.vv v4, v4, v2\n"
+                //"vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                        // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+                
+                // A QUESTO PUNTO:
+                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U = vec[k]
+                // v4[i] = add_mod(u, v, mod);    
+
+
+
+                // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
+                // 1) NEG_MOD:
+                "vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
+                                            // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
+                
+                "vmv.v.i v2, 0\n"
+                "vmerge.vim v2, v2, -1, v0\n" 
+                //"vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
+                                            // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
+                
+                "vrsub.vx v5, v3, %[q]\n"
+                //"vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
+                
+                "vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
+                                            // se v2[i] = 0x00000000 -> v2[i] = 0
+                // A QUESTO PUNTO:
+                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U = vec[k]
+                // v4[i] = add_mod(u, v, mod); 
+                // v2[i] = neg_mod(v, mod)
+
+                // 2) ADD_MOD:
+                // 2.1) ADD_NOCARRY_UINT32:
+                "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
+                // 2.2) SHIFT_RESULT:
+                "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
+                                                        // v0[i] = 0                             se v5[i] <= q-1                                      
+                
+                "vmv.v.i v6, 0\n"
+                "vmerge.vxm v6, v6, %[q], v0\n" // TRUCCO TOLGO VANDVX Q
+                //"vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                        // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+                //"vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                        // v6[i] = q & v1 = q & 0x00000000 = 0                                  
+                
+                "vsub.vv v5, v5, v6\n"
+                //"vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                        // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+                // A QUESTO PUNTO:
+                // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
+                // v1[i] = U               = vec[k]
+                // v4[i] = vec[k]          = add_mod(u, v, mod); 
+                // v2[i] = neg_mod(v, mod)
+                // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
+
+
+                // STORE:
+                "vse32.v v4, 0(%[vec_low_ptr])\n"     
+                "vse32.v v5, 0(%[vec_high_ptr])\n"     
+
+                // AGGIORNAMENTO PUNTATORI:
+                "sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
+                "slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+                "add %[vec_low_ptr], %[vec_low_ptr], t1\n"      // input_0 = input_0 + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+                "add %[vec_high_ptr], %[vec_high_ptr], t1\n"    // input_1 = input_1 + vl              =  input_1 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+
+                // LOOP:
+                "j 1b\n"                                    // salta alla label "1" (b = backward)
+                "2:\n"                                      // etichetta (label) di fine loop
+                
+                : [n_rimanenti] "+r"(n_rimanenti), [vec_low_ptr] "+r"(vec_low_ptr), [vec_high_ptr] "+r"(vec_high_ptr)                                                    // list output operands 
+                : [s] "r" (s), [q] "r" (q), [q_meno1] "r" (q_meno1), [const_ratio_0] "r" (const_ratio_0), [const_ratio_1] "r" (const_ratio_1)
+                : "t0", "t1", "t5", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "memory"
+            );
+            */
+        }
+    }
+    return;    
+}
+
+
+
+
+
+CVE2_NOINLINE void vicuna_kernel_start(Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t ntt_root, uint32_t *restrict vec, int tt, int kstart){
+    int n_rimanenti = tt;
+    uint32_t *restrict vec_low_ptr  = &vec[kstart];
+    uint32_t *restrict vec_high_ptr = &vec[kstart + tt];
+    uint32_t const_ratio_0 = mod->const_ratio[0];
+    uint32_t const_ratio_1 = mod->const_ratio[1];
+
+    asm volatile(
+        "1:\n"
+        "blez %[n_rimanenti], 2f\n"
+
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+        // LOAD:
+        "vle32.v v2, 0(%[vec_high_ptr])\n"          // v2 = V = vec[k + tt]
+        
+        // MUL MOD:     V = mul_mod(vec[k + tt], s, mod);
+        // 1) MUL WIDE:
+        "vmul.vx v1, v2, %[ntt_root]\n"                  // v1 = 32LSB( V*S )   diventa input_0 nella barett
+        "vmulhu.vx v2, v2, %[ntt_root]\n"                // v2 = 32MSB( V*S )   diventa input_1 nella barrett
+        // 2) BARRETT:
+        // 2.1) ROUND 1:
+        "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+        "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+        "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+        "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+        "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+        
+        
+        "li t5, 1\n"                                                
+        "vadd.vx v5, v5, t5, v0.t\n"
+        //"vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+        
+        // 2.2) ROUND 2:
+        "vmul.vx v7, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+        "vmulhu.vx v8, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+        "vadd.vv v9, v6, v7\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+        "vmsgtu.vv v0, v6, v9\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+        
+        "vadd.vx v8, v8, t5, v0.t\n" 
+        ////"vmv.v.v v10, v8\n"
+        ////"li t5, 1\n"                                                
+        ////"vadd.vx v10, v8, t5, v0.t\n" 
+        //"vadd.vv v10, v8, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+        
+        "vmul.vx v11, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+        "vadd.vv v11, v11, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+        
+        "vadd.vv v11, v11, v8\n"
+        ////"vadd.vv v11, v11, v10\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+        
+        // 2.3) BARRETT SUBTRACTION:
+        "vmul.vx v11, v11, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+        
+        "vsub.vv v11, v1, v11\n"
+        //"vsub.vv v11, v11, v1\n"                // v11 = tmp = input_0 - tmp
+        
+        // 2.4) SHIFT RESULT ( su tmp = v11 ):
+        "vmsgtu.vx v0, v11, %[q_meno1]\n"       // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                // v0[i] = 0                             se v11[i] <= q-1   
+                                                
+        
+        ////"vmv.v.i v1, 0\n"
+        ////"vmerge.vxm v1, v1, %[q], v0\n"//TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v11, v11, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+        ////"vsub.vv v3, v11, v1\n"
+        //"vsub.vv v3, v2, v11\n"                 // v3[i] = v11 - v2  =  a[i]-q = a[i]-q
+                                                // v3[i] = v11 - v2  =  a[i]-0 = a[i]
+                                                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+
+        // LOAD:
+        "vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
+
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+
+        // ADD_MOD      vec[k] = add_mod(u, v, mod);       
+        // 1) ADD_NOCARRY_UINT32:
+        "vadd.vv v4, v1, v11\n"  
+        ////"vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
+        
+        // 2) SHIFT_RESULT:
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
+                                                // v0[i] = 0                             se v4[i] <= q-1                                      
+        
+        ////"vmv.v.i v2, 0\n"
+        ////"vmerge.vxm v2, v2, %[q], v0\n" //TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v4, v4, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+        ////"vsub.vv v4, v4, v2\n"
+        //"vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+        
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+        // v4[i] = add_mod(u, v, mod);    
+
+
+
+        // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
+        // 1) NEG_MOD:
+        "vmsgtu.vx v0, v11, x0\n"
+        ////"vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
+                                    // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
+        
+        "vmv.v.i v2, 0\n"
+        ////"vmerge.vim v2, v2, -1, v0\n" 
+        //"vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
+                                    // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
+        
+        
+        ////"vrsub.vx v5, v11, %[q]\n"
+        ////"vrsub.vx v5, v3, %[q]\n"
+        //"vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
+
+        "vrsub.vx v2, v11, %[q], v0.t\n" // TRUCCO MATTIA CON VRSUB                                                                                                            
+        ////"vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
+                                    // se v2[i] = 0x00000000 -> v2[i] = 0
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+        // v4[i] = add_mod(u, v, mod); 
+        // v2[i] = neg_mod(v, mod)
+
+        // 2) ADD_MOD:
+        // 2.1) ADD_NOCARRY_UINT32:
+        "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
+        // 2.2) SHIFT_RESULT:
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
+                                                // v0[i] = 0                             se v5[i] <= q-1                                      
+        
+        ////"vmv.v.i v6, 0\n"
+        ////"vmerge.vxm v6, v6, %[q], v0\n" // TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v6[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v5, v5, %[q], v0.t\n" // TRUCCO MATTIA                                                                                                                                                     
+        ////"vsub.vv v5, v5, v6\n"
+        //"vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+        // A QUESTO PUNTO:
+        // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U               = vec[k]
+        // v4[i] = vec[k]          = add_mod(u, v, mod); 
+        // v2[i] = neg_mod(v, mod)
+        // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
+
+
+        // STORE:
+        "vse32.v v4, 0(%[vec_low_ptr])\n"     
+        "vse32.v v5, 0(%[vec_high_ptr])\n"     
+
+        // AGGIORNAMENTO PUNTATORI:
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"      // n_rim   = n_rim - t0   = n_rim - vl  
+        "slli t1, t0, 2\n"                              // t1      = t0 * 4       = vl * 4     = # byte di 1 elemento uint32_t
+        "add %[vec_low_ptr], %[vec_low_ptr], t1\n"      // input_0 = input_0 + vl              =  input_0 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+        "add %[vec_high_ptr], %[vec_high_ptr], t1\n"    // input_1 = input_1 + vl              =  input_1 è un puntatore a memoria quindi lo devo aggiornare usando il # di byte 
+
+        // LOOP:
+        "j 1b\n"                                    // salta alla label "1" (b = backward)
+        "2:\n"                                      // etichetta (label) di fine loop
+        
+        : [n_rimanenti] "+r"(n_rimanenti), [vec_low_ptr] "+r"(vec_low_ptr), [vec_high_ptr] "+r"(vec_high_ptr)                                                    // list output operands 
+        : [ntt_root] "r" (ntt_root), [q] "r" (q), [q_meno1] "r" (q_meno1), [const_ratio_0] "r" (const_ratio_0), [const_ratio_1] "r" (const_ratio_1)
+        : "t0", "t1", "t5", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "memory"
+    );
+}
+
+CVE2_NOINLINE void vicuna_kernel_middle_2_vrf(Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t *restrict ntt_roots, uint32_t *restrict vec, int j_start, int tt, int h, int groups_now, size_t vector_length){
+    uint32_t const_ratio_0 = mod->const_ratio[0];
+    uint32_t const_ratio_1 = mod->const_ratio[1];
+
+    size_t vl = groups_now * tt;
+
+    uint32_t idx_u[vl];
+    uint32_t idx_v[vl];
+    uint32_t roots_vec[vl];
+
+    for (size_t l = 0; l < vl; l++) {
+        int group  = l / tt;
+        int offset = l % tt;
+
+        int j = j_start + group;
+
+        uint32_t base = j * 2 * tt;
+
+        idx_u[l] = 4 * (base + offset);
+        idx_v[l] = 4 * (base + tt + offset);
+
+        roots_vec[l] = ntt_roots[h + j];
+    }
+
+    asm volatile(
+        "vsetvli t0, %[vl], e32, m1\n"
+
+        // ROOT: 
+        "vle32.v v15, (%[roots_vec])\n"
+
+        // LOAD DEGLI INDICI PER GATHER LOAD:
+        "vle32.v v9,  (%[idx_v])\n"
+        // LOAD V
+        "vluxei32.v v2, (%[vec]), v9\n"
+
+        // ALGORITHM:
+        // MUL MOD:     V = mul_mod(vec[k + tt], s, mod);
+        // 1) MUL WIDE:
+        "vmul.vv v1, v2, v15\n"                  // v1 = 32LSB( V*S )   diventa input_0 nella barett
+        "vmulhu.vv v2, v2, v15\n"                // v2 = 32MSB( V*S )   diventa input_1 nella barrett
+        // 2) BARRETT:
+        // 2.1) ROUND 1:
+        "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+        "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+        "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+        "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+        "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+        
+        
+        "li t5, 1\n"                                                
+        "vadd.vx v5, v5, t5, v0.t\n"
+        //"vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+        
+        // 2.2) ROUND 2:
+        "vmul.vx v7, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+        "vmulhu.vx v8, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+        "vadd.vv v10, v6, v7\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+        "vmsgtu.vv v0, v6, v10\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+        
+        "vadd.vx v8, v8, t5, v0.t\n" 
+        ////"vmv.v.v v10, v8\n"
+        ////"li t5, 1\n"                                                
+        ////"vadd.vx v10, v8, t5, v0.t\n" 
+        //"vadd.vv v10, v8, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+        
+        "vmul.vx v11, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+        "vadd.vv v11, v11, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+        
+        "vadd.vv v11, v11, v8\n"
+        ////"vadd.vv v11, v11, v10\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+        
+        // 2.3) BARRETT SUBTRACTION:
+        "vmul.vx v11, v11, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+        
+        "vsub.vv v11, v1, v11\n"
+        //"vsub.vv v11, v11, v1\n"                // v11 = tmp = input_0 - tmp
+        
+        // 2.4) SHIFT RESULT ( su tmp = v11 ):
+        "vmsgtu.vx v0, v11, %[q_meno1]\n"       // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                // v0[i] = 0                             se v11[i] <= q-1   
+                                                
+        
+        ////"vmv.v.i v1, 0\n"
+        ////"vmerge.vxm v1, v1, %[q], v0\n"//TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v11, v11, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+        ////"vsub.vv v3, v11, v1\n"
+        //"vsub.vv v3, v2, v11\n"                 // v3[i] = v11 - v2  =  a[i]-q = a[i]-q
+                                                // v3[i] = v11 - v2  =  a[i]-0 = a[i]
+                                                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+
+        // LOAD DEGLI INDICI PER GATHER LOAD:
+        "vle32.v v8,  (%[idx_u])\n"
+        // LOAD:
+        "vluxei32.v v1, (%[vec]), v8\n"
+        //"vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
+
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+
+        // ADD_MOD      vec[k] = add_mod(u, v, mod);       
+        // 1) ADD_NOCARRY_UINT32:
+        "vadd.vv v4, v1, v11\n"  
+        ////"vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
+        
+        // 2) SHIFT_RESULT:
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
+                                                // v0[i] = 0                             se v4[i] <= q-1                                      
+        
+        ////"vmv.v.i v2, 0\n"
+        ////"vmerge.vxm v2, v2, %[q], v0\n" //TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v4, v4, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+        ////"vsub.vv v4, v4, v2\n"
+        //"vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+        
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+        // v4[i] = add_mod(u, v, mod);    
+
+
+
+        // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
+        // 1) NEG_MOD:
+        "vmsgtu.vx v0, v11, x0\n"
+        ////"vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
+                                    // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
+        
+        "vmv.v.i v2, 0\n"
+        ////"vmerge.vim v2, v2, -1, v0\n" 
+        //"vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
+                                    // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
+        
+        
+        ////"vrsub.vx v5, v11, %[q]\n"
+        ////"vrsub.vx v5, v3, %[q]\n"
+        //"vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
+
+        "vrsub.vx v2, v11, %[q], v0.t\n" // TRUCCO MATTIA CON VRSUB                                                                                                            
+        ////"vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
+                                    // se v2[i] = 0x00000000 -> v2[i] = 0
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+        // v4[i] = add_mod(u, v, mod); 
+        // v2[i] = neg_mod(v, mod)
+
+        // 2) ADD_MOD:
+        // 2.1) ADD_NOCARRY_UINT32:
+        "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
+        // 2.2) SHIFT_RESULT:
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
+                                                // v0[i] = 0                             se v5[i] <= q-1                                      
+        
+        ////"vmv.v.i v6, 0\n"
+        ////"vmerge.vxm v6, v6, %[q], v0\n" // TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v6[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v5, v5, %[q], v0.t\n" // TRUCCO MATTIA                                                                                                                                                     
+        ////"vsub.vv v5, v5, v6\n"
+        //"vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+        // A QUESTO PUNTO:
+        // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U               = vec[k]
+        // v4[i] = vec[k]          = add_mod(u, v, mod); 
+        // v2[i] = neg_mod(v, mod)
+        // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
+
+        // GATHER STORE:
+        "vsuxei32.v v4, (%[vec]), v8\n"
+        "vsuxei32.v v5, (%[vec]), v9\n"
+
+        :
+        : [vl] "r"(vl), [vec] "r"(vec), [idx_u] "r"(idx_u), [idx_v] "r"(idx_v), [roots_vec] "r"(roots_vec), [q] "r"(q),
+          [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+        : "t0", "t5", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v14", "v15", "memory"
+    );
+}
+
+CVE2_NOINLINE void vicuna_kernel_end(Modulus *restrict mod, uint32_t q, uint32_t q_meno1, const uint32_t *restrict ntt_roots_end, uint32_t *restrict vec, int n_half){
+    uint32_t const_ratio_0 = mod->const_ratio[0];
+    uint32_t const_ratio_1 = mod->const_ratio[1];
+    
+    uintptr_t stride_byte = 2 * sizeof(uint32_t);
+
+    int n_rimanenti = n_half;
+
+    uint32_t *vec_even_ptr = vec;
+    uint32_t *vec_odd_ptr  = vec + 1;
+
+    const uint32_t *root_ptr = ntt_roots_end;
+
+    asm volatile(
+        "1:\n"
+        "blez %[n_rimanenti], 2f\n"
+
+        "vsetvli t0, %[n_rimanenti], e32, m1\n"
+
+        // LOAD ROOTS
+        "vle32.v v15, (%[root_ptr])\n"
+
+        // LOAD U e V
+        "vlse32.v v2, (%[vec_odd_ptr]),  %[stride_byte]\n"
+
+        // ALGORITHM:
+        // MUL MOD:     V = mul_mod(vec[k + tt], s, mod);
+        // 1) MUL WIDE:
+        "vmul.vv v1, v2, v15\n"                  // v1 = 32LSB( V*S )   diventa input_0 nella barett
+        "vmulhu.vv v2, v2, v15\n"                // v2 = 32MSB( V*S )   diventa input_1 nella barrett
+        // 2) BARRETT:
+        // 2.1) ROUND 1:
+        "vmulhu.vx v3, v1, %[const_ratio_0]\n"  // v3 = right_hw      = input_0 * const_ratio_0         
+        "vmul.vx v4, v1, %[const_ratio_1]\n"    // v4 = middle_temp_0 = 32LSB( input_0 * const_ratio_1 )
+        "vmulhu.vx v5, v1, %[const_ratio_1]\n"  // v5 = middle_temp_1 = 32MSB( input_0 * const_ratio_1 ) 
+        "vadd.vv v6, v3, v4\n"                  // v6 = middle_low    = right_hw + middle_temp_0
+        "vmsgtu.vv v0, v3, v6\n"                // v0 = mid_low_carry = 1 (se v3>v6)
+        
+        
+        "li t5, 1\n"                                                
+        "vadd.vx v5, v5, t5, v0.t\n"
+        //"vadd.vv v5, v5, v0\n"                  // v5 = middle_hw     = middle_temp_1 + mid_low_carry
+        
+        // 2.2) ROUND 2:
+        "vmul.vx v7, v2, %[const_ratio_0]\n"    // v7  = middle_2_temp_0 = 32LSB( input_1 * const_ratio_0 ) 
+        "vmulhu.vx v8, v2, %[const_ratio_0]\n"  // v8  = middle_2_temp_1 = 32MSB( input_1 * const_ratio_0 )
+        "vadd.vv v10, v6, v7\n"                  // v9  = middle_2_low    = middle_low + middle_2_temp_0
+        "vmsgtu.vv v0, v6, v10\n"                // v0  = mid_2_low_carry = 1 (se v6>v9)
+        
+        "vadd.vx v8, v8, t5, v0.t\n" 
+        ////"vmv.v.v v10, v8\n"
+        ////"li t5, 1\n"                                                
+        ////"vadd.vx v10, v8, t5, v0.t\n" 
+        //"vadd.vv v10, v8, v0\n"                 // v10 = middle_2_hw     = middle_2_temp_1 + mid_2_low_carry
+        
+        "vmul.vx v11, v2, %[const_ratio_1]\n"   // v11 = tmp = 32LSB( input_1 * const_ratio_1 )
+        "vadd.vv v11, v11, v5\n"                // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw
+        
+        "vadd.vv v11, v11, v8\n"
+        ////"vadd.vv v11, v11, v10\n"               // v11 = tmp = 32LSB( input_1 * const_ratio_1 ) + middle_hw + middle_2_hw
+        
+        // 2.3) BARRETT SUBTRACTION:
+        "vmul.vx v11, v11, %[q]\n"              // v11 = tmp = 32LSB( tmp * q )
+        
+        "vsub.vv v11, v1, v11\n"
+        //"vsub.vv v11, v11, v1\n"                // v11 = tmp = input_0 - tmp
+        
+        // 2.4) SHIFT RESULT ( su tmp = v11 ):
+        "vmsgtu.vx v0, v11, %[q_meno1]\n"       // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v11[i] >  q-1 
+                                                // v0[i] = 0                             se v11[i] <= q-1   
+                                                
+        
+        ////"vmv.v.i v1, 0\n"
+        ////"vmerge.vxm v1, v1, %[q], v0\n"//TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v1, v0, x0\n"                  // v1[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v1[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v2, v1, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v11, v11, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+        ////"vsub.vv v3, v11, v1\n"
+        //"vsub.vv v3, v2, v11\n"                 // v3[i] = v11 - v2  =  a[i]-q = a[i]-q
+                                                // v3[i] = v11 - v2  =  a[i]-0 = a[i]
+                                                // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+
+        
+        // LOAD:
+        "vlse32.v v1, (%[vec_even_ptr]), %[stride_byte]\n"
+        //"vle32.v v1, 0(%[vec_low_ptr])\n"       // v1[i] = U = vec[k]
+
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+
+        // ADD_MOD      vec[k] = add_mod(u, v, mod);       
+        // 1) ADD_NOCARRY_UINT32:
+        "vadd.vv v4, v1, v11\n"  
+        ////"vadd.vv v4, v1, v3\n"                  // v4 = v1 + v3 = U + V*S mod Q
+        
+        // 2) SHIFT_RESULT:
+        "vmsgtu.vx v0, v4, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v4[i] >  q-1 
+                                                // v0[i] = 0                             se v4[i] <= q-1                                      
+        
+        ////"vmv.v.i v2, 0\n"
+        ////"vmerge.vxm v2, v2, %[q], v0\n" //TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v2, v0, x0\n"                  // v2[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v2[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v2, v2, %[q]\n"                // v2[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v2[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v4, v4, %[q], v0.t\n" // TRUCCO MATTIA                                                                                
+        ////"vsub.vv v4, v4, v2\n"
+        //"vsub.vv v4, v2, v4\n"                  // v4[i] = v4 - v2 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                // v4[i] = v4 - v2 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+        
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+        // v4[i] = add_mod(u, v, mod);    
+
+
+
+        // SUB_MOD      vec[k+tt] = sub_mod(u, v, mod);
+        // 1) NEG_MOD:
+        "vmsgtu.vx v0, v11, x0\n"
+        ////"vmsgtu.vx v0, v3, x0\n"    // se v3[i] >  0 -> v0[i]= 1 (attenzione: non 0xFFFFFFFF) 
+                                    // se v3[i] <= 0 -> v0[i]= 0 (è lequivalente vettoriale di set-greather-than)
+        
+        "vmv.v.i v2, 0\n"
+        ////"vmerge.vim v2, v2, -1, v0\n" 
+        //"vsub.vx v2, v0, x0\n"      // se v0[i] =  1 -> v2[i]= 0 - v0 = 0 - 1 = 0xFFFFFFFF
+                                    // se v0[i] =  0 -> v2[i]= 0 - v0 = 0 - 0 = 0x00000000
+        
+        
+        ////"vrsub.vx v5, v11, %[q]\n"
+        ////"vrsub.vx v5, v3, %[q]\n"
+        //"vsub.vx v5, v3, %[q]\n"    // v5[i] = q - v3
+
+        "vrsub.vx v2, v11, %[q], v0.t\n" // TRUCCO MATTIA CON VRSUB                                                                                                            
+        ////"vand.vv v2, v2, v5\n"      // se v2[i] = 0xFFFFFFFF -> v2[i] = q - v3
+                                    // se v2[i] = 0x00000000 -> v2[i] = 0
+        // A QUESTO PUNTO:
+        // v3[i] = V = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U = vec[k]
+        // v4[i] = add_mod(u, v, mod); 
+        // v2[i] = neg_mod(v, mod)
+
+        // 2) ADD_MOD:
+        // 2.1) ADD_NOCARRY_UINT32:
+        "vadd.vv v5, v1, v2\n"                  // v5 = v1 + v2
+        // 2.2) SHIFT_RESULT:
+        "vmsgtu.vx v0, v5, %[q_meno1]\n"        // v0[i] = 1 (attenzione non 0xFFFFFFFF) se v5[i] >  q-1 
+                                                // v0[i] = 0                             se v5[i] <= q-1                                      
+        
+        ////"vmv.v.i v6, 0\n"
+        ////"vmerge.vxm v6, v6, %[q], v0\n" // TRUCCO TOLGO VANDVX Q
+        //"vsub.vx v6, v0, x0\n"                  // v6[i] = 0 - 1 = 0xFFFFFFFF       se v0[i] = 1 
+                                                // v6[i] = 0 - 0 = 0x00000000       se v0[i] = 0 
+        //"vand.vx v6, v6, %[q]\n"                // v6[i] = q & v1 = q & 0xFFFFFFFF = q
+                                                // v6[i] = q & v1 = q & 0x00000000 = 0                                  
+        
+        "vsub.vx v5, v5, %[q], v0.t\n" // TRUCCO MATTIA                                                                                                                                                     
+        ////"vsub.vv v5, v5, v6\n"
+        //"vsub.vv v5, v6, v5\n"                  // v5[i] = v5 - v6 =  (a[i]+b[i]) -q = (a[i]+b[i]) -q
+                                                // v5[i] = v5 - v6 =  (a[i]+b[i]) -0 = (a[i]+b[i])
+        // A QUESTO PUNTO:
+        // v3[i] = V               = mul_mod(vec[k + tt], s, mod);
+        // v1[i] = U               = vec[k]
+        // v4[i] = vec[k]          = add_mod(u, v, mod); 
+        // v2[i] = neg_mod(v, mod)
+        // v5[i] = vec[k + tt]     = sub_mod(u, v, mod);
+
+
+        // Store strided
+        "vsse32.v v4, (%[vec_even_ptr]), %[stride_byte]\n"
+        "vsse32.v v5, (%[vec_odd_ptr]),  %[stride_byte]\n"
+
+        // Avanzamento puntatori
+        "sub %[n_rimanenti], %[n_rimanenti], t0\n"
+
+        "slli t1, t0, 3\n"
+        "add %[vec_even_ptr], %[vec_even_ptr], t1\n"
+        "add %[vec_odd_ptr],  %[vec_odd_ptr],  t1\n"
+
+        "slli t2, t0, 2\n"
+        "add %[root_ptr], %[root_ptr], t2\n"
+
+        "j 1b\n"
+        "2:\n"
+
+        : [n_rimanenti] "+r"(n_rimanenti), [vec_even_ptr] "+r"(vec_even_ptr), [vec_odd_ptr] "+r"(vec_odd_ptr), [root_ptr] "+r"(root_ptr)
+        : [stride_byte] "r"(stride_byte), [q] "r"(q), [q_meno1] "r"(q_meno1), [const_ratio_0] "r"(const_ratio_0), [const_ratio_1] "r"(const_ratio_1)
+        : "t0", "t1", "t2", "t5", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v10", "v11", "v12", "v14", "v15", "memory"
+    );
+}
+
+
+void vicuna_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v, size_t vector_length){
+    int n    = parms->coeff_count;
+    int logn = parms->logn;
+    int h  = 1;
+    int tt = n / 2;
+    Modulus *mod = parms->curr_modulus;
+    uint32_t q = mod->value;
+    uint32_t q_meno1 = q - 1;
+
+    for (int i = 0; i < logn; i++, h *= 2, tt /= 2) {
+
+        if (i <= SOGLIA) {
+            for (int j = 0, kstart = 0; j < h; j++, kstart += 2 * tt) {
+                uint32_t ntt_root = ntt_roots[h + j];
+                vicuna_kernel_start(mod, q, q_meno1, ntt_root, vec, tt, kstart);
+            }
+
+        } else if (i < logn - 1) {
+            int groups_per_vreg = vector_length / tt;
+            if (groups_per_vreg < 1) {
+                groups_per_vreg = 1;
+            }
+            for (int j_start = 0; j_start < h; j_start += groups_per_vreg) {
+                int groups_now = h - j_start;
+                if (groups_now > groups_per_vreg) {
+                    groups_now = groups_per_vreg;
+                }
+                vicuna_kernel_middle_2_vrf(mod, q, q_meno1, ntt_roots, vec, j_start, tt, h, groups_now, vector_length);
+            }
+
+        } else {
+            vicuna_kernel_end(mod, q, q_meno1, &ntt_roots[n / 2], vec, n / 2);
+        }
+    }
+}

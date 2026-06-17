@@ -16,8 +16,9 @@
 // ATTENZIONE: N per NTT inizia da 1024 
 //#define N 1024        // FUNZIONA  
 //#define N 2048        // FUNZIONA cambiare le soglie degli if else
-#define N 4096        // FUNZIONA cambiare le soglie degli if else
+//#define N 4096        // FUNZIONA cambiare le soglie degli if else
 
+#define VECTOR_LENGTH 128
 
 // SCALARE:
 __attribute__((noinline)) void profile_SEAL_ntt_inpl(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec);
@@ -34,4 +35,7 @@ void cve2_ntt_ct_bar_seal_m4(const Parms *parms, const uint32_t *ntt_roots, uint
 
 void cve2_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v, uint32_t *u_gathered, uint32_t *v_gathered, uint32_t *ntt_roots_gathered);
 void cve2_ntt_full_vrf(const Parms *parms, const uint32_t *restrict ntt_roots, uint32_t *restrict vec);
+
+void vicuna_ntt_ct(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec);
+void vicuna_ntt_ct_gather(const Parms *parms, const uint32_t *ntt_roots, uint32_t *vec, uint32_t *v, size_t vector_length);
 #endif // KERNELS_H

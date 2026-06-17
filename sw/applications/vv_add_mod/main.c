@@ -72,11 +72,13 @@ void generate_vecs(uint32_t *a, uint32_t *b, uint32_t *add_mod_ref, int n, int t
 void compare_vecs(uint32_t *a, uint32_t *a_ref, int n) {
     for(int i = 0; i < n; i++) {
         if (a[i] != a_ref[i]) {
-            printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            //printf("Errore alla posizione %d: \n got=%"PRIu32" \n atteso=%" PRIu32 "\n", i, a[i], a_ref[i]);
+            printf("%d: %"PRIu32" %"PRIu32"\n", i, a[i], a_ref[i]);
             return;
         }
     }
-    printf("Test superato!\n");
+    //printf("Test superato!\n");
+    printf("Y\n");
 }
 
 
@@ -89,24 +91,29 @@ int main(int argc, char *argv[])
     Modulus q;
     q.value = MOD_Q;
 
+    /*
     // ALLOCAZIONE DINAMICA DEI VETTORI (che quindi vanno nel heap):
     uint32_t *a            = (uint32_t *) malloc(N * sizeof(uint32_t));   
     uint32_t *b            = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *add_mod      = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *add_mod_ref  = (uint32_t *) malloc(N * sizeof(uint32_t));
     uint32_t *add_mod_seal = (uint32_t *) malloc(N * sizeof(uint32_t));
-    
+    */
+
     // ALLOCAZIONE VRIABILI PER CYCLES:
     uint32_t cycles_cve2_before, cycles_cve2_after;
     uint32_t cycles_seal_before, cycles_seal_after;
     uint32_t cycles_cve2_4mul_before, cycles_cve2_4mul_after;
+    uint32_t cycles_vicuna_before, cycles_vicuna_after;
+    uint32_t cycles_vicuna_4mul_before, cycles_vicuna_4mul_after;
 
-
+    /*
     // CONTROLLO CHE ALLOCAZIONE DINAMICA SIA ANDATA A BUON FINE:
     if (a == NULL || b == NULL || add_mod == NULL || add_mod_ref == NULL || add_mod_seal == NULL) {
         fprintf(stderr, "Errore nell'allocazione della memoria\n");
         return EXIT_FAILURE;
     }
+    */
     
 
 
@@ -114,15 +121,14 @@ int main(int argc, char *argv[])
     CSR_WRITE(CSR_REG_MCYCLE, 0);                       // RESET CONTATORE
 
 
-
+    /*
     // TEST
     volatile int n_runtime = N; // PER EVITARE CHE COMPILATORE FACCIA OTTIMIZZAZIONI
     for (int testnum = 0; testnum < 7; testnum++){ 
-        printf("---------- Test %d, VLMAX=%d, N=%d----------\n", testnum, VLMAX, N);
+        //printf("---------- Test %d, VLMAX=%d, N=%d----------\n", testnum, VLMAX, N);
 
         // Genero i vettori di input ed il risultato atteso:
         generate_vecs(a, b, add_mod_ref, n_runtime, testnum);
-
 
         
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_before);          // LETTURA CSR
@@ -131,8 +137,6 @@ int main(int argc, char *argv[])
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_after);           // LETTURA CSR
         compare_vecs(add_mod, add_mod_ref, n_runtime);
 
-        
-
         CSR_READ(CSR_REG_MCYCLE, &cycles_cve2_4mul_before);     // LETTURA CSR
         // Chiamo la funzione da testare:
         cve2_add_mod_4mul(add_mod, a, b, MOD_Q, n_runtime);
@@ -140,26 +144,75 @@ int main(int argc, char *argv[])
         compare_vecs(add_mod, add_mod_ref, n_runtime);
         
 
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_before);          // LETTURA CSR
+        vicuna_add_mod(add_mod, a, b, MOD_Q, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_after);           // LETTURA CSR
+        compare_vecs(add_mod, add_mod_ref, n_runtime);
+        
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_4mul_before);     // LETTURA CSR
+        vicuna_add_mod_4mul(add_mod, a, b, MOD_Q, n_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_4mul_after);      // LETTURA CSR
+        compare_vecs(add_mod, add_mod_ref, n_runtime);
+
         // Uso l'equivalente SEAL Embedded function (che riceve però scalari)
         // SERVE SOLO PER MCYCLE:
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
         profile_SEAL_add_mod(a, b, add_mod_seal, &q, n_runtime);
         CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
         compare_vecs(add_mod, add_mod_seal, n_runtime);
+        
 
-        printf("TEST:%d - SEAL        CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
-        printf("TEST:%d - CVE2        CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
-        printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
+
+        //printf("TEST:%d - SEAL        CYCLES:%d\n", testnum, cycles_seal_after - cycles_seal_before);
+        //printf("TEST:%d - CVE2        CYCLES:%d\n", testnum, cycles_cve2_after - cycles_cve2_before);
+        //printf("TEST:%d - CVE2 (4mul) CYCLES:%d\n", testnum, cycles_cve2_4mul_after - cycles_cve2_4mul_before);
     }
+    */
+    
 
+    
+    // SYM VICUNA: cve32e40x
+    volatile int n_sym[4] = {128, 1024, 2048, 4096};
+    for(int i=0; i<4; i++){
+        volatile int n_sym_runtime = n_sym[i];
+        uint32_t *a            = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));   
+        uint32_t *b            = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *add_mod      = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *add_mod_ref  = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        uint32_t *add_mod_seal = (uint32_t *) malloc(n_sym_runtime * sizeof(uint32_t));
+        generate_vecs(a, b, add_mod_ref, n_sym_runtime, 6);
 
+        CSR_READ(CSR_REG_MCYCLE, &cycles_seal_before);          // LETTURA CSR
+        profile_SEAL_add_mod(a, b, add_mod_seal, &q, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_seal_after);           // LETTURA CSR
+
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_before);          // LETTURA CSR
+        vicuna_add_mod(add_mod, a, b, MOD_Q, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_after);           // LETTURA CSR
+        compare_vecs(add_mod, add_mod_seal, n_sym_runtime);
+        
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_4mul_before);     // LETTURA CSR
+        vicuna_add_mod_4mul(add_mod, a, b, MOD_Q, n_sym_runtime);
+        CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_4mul_after);      // LETTURA CSR
+        compare_vecs(add_mod, add_mod_seal, n_sym_runtime);
+
+        printf("%d %d %d\n", cycles_seal_after - cycles_seal_before, cycles_vicuna_after - cycles_vicuna_before, cycles_vicuna_4mul_after - cycles_vicuna_4mul_before);
+        free(a);
+        free(b);            
+        free(add_mod);
+        free(add_mod_ref);
+        free(add_mod_seal);
+    }
+    
+
+    /*
     // LIBERO LA MEMORIA ALLOCATA DINAMICAMENTE
     free(a);
     free(b);            
     free(add_mod);
     free(add_mod_ref);
     free(add_mod_seal);
-
+    */
     
 
     return EXIT_SUCCESS;

@@ -15,7 +15,7 @@
 //#define N 20          // FUNZIONA
 //#define N 32          // FUNZIONA
 //#define N 64          // FUNZIONA
-#define N 128         // FUNZIONA
+//#define N 128         // FUNZIONA
 //#define N 1024        // FUNZIONA     
 //#define N 2048        // FUNZIONA
 //#define N 4096        // FUNZIONA
@@ -39,5 +39,8 @@ void cve2_barrett_reduce_64input_32modulus(uint32_t *bar_res, const uint32_t *in
 void cve2_barrett_reduce_64input_32modulus_vmv(uint32_t *bar_res, const uint32_t *input_0, const uint32_t *input_1, const Modulus modulus, int n);
 void cve2_barrett_reduce_64input_32modulus_4mul(uint32_t *bar_res, const uint32_t *input_0, const uint32_t *input_1, const Modulus modulus, int n);
 void cve2_barrett_reduce_64input_32modulus_3round(uint32_t *bar_res, const uint32_t *input_0, const uint32_t *input_1, const Modulus modulus, int n);
+void vicuna_barrett_reduce_64input_32modulus(uint32_t *bar_res, const uint32_t *input_0, const uint32_t *input_1, const Modulus modulus, int n);
+void vicuna_barrett_reduce_64input_32modulus_4mul(uint32_t *bar_res, const uint32_t *input_0, const uint32_t *input_1, const Modulus modulus, int n);
+
 //void cve2_barrett_reduce_64input_32modulus_shift(uint32_t *bar_res, const uint32_t *input_0, const uint32_t *input_1, const Modulus modulus, int n);
 #endif // KERNELS_H

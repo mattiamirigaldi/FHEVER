@@ -7,7 +7,7 @@
 //# define VLMAX 64     // per VLEN = 2048 bit
 # define VLMAX 128    // per VLEN = 4096 bit 
 
-#define N 1
+//#define N 1
 //#define N 2
 //#define N 3
 //#define N 10          // CASO 1: FUNZIONA
@@ -39,4 +39,6 @@ void cve2_neg_mod_subvx_asm(const uint32_t *neg, const uint32_t *a, const uint32
 void cve2_neg_mod_subvx_asm_vset(const uint32_t *neg, const uint32_t *a, const uint32_t q, int n);
 void cve2_neg_mod_subvx_4lmul(const uint32_t *neg, const uint32_t *a, const uint32_t q, int n);
 
+void vicuna_neg_mod(const uint32_t *neg, const uint32_t *a, const uint32_t q, int n);
+void vicuna_neg_mod_4mul(const uint32_t *neg, const uint32_t *a, const uint32_t q, int n);
 #endif // KERNELS_H

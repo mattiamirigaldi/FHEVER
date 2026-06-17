@@ -14,7 +14,9 @@
 //#define N 32          // FUNZIONA
 //#define N 64          // FUNZIONA
 //#define N 128         // FUNZIONA
-#define N 1024        // FUNZIONA
+//#define N 256
+//#define N 512
+//#define N 1024        // FUNZIONA
 //#define N 2048        // FUNZIONA
 //#define N 4096        // FUNZIONA
 

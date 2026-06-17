@@ -262,7 +262,7 @@ void ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
 
     // -- Note: Calling ntt_roots_initialize will do nothing if SE_NTT_OTF is defined
     ntt_roots_initialize(parms, ntt_roots);
-    ntt_inpl(parms, ntt_roots, c0_s);
+    ntt_inpl(parms, ntt_roots, c0_s);                                                    
 #ifndef SE_DISABLE_TESTING_CAPABILITY
     // -- Save ntt(reduced(s)) for later decryption
     // print_poly_ternary("s (ntt)", c0_s, parms->coeff_count, false);
@@ -284,12 +284,14 @@ void ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
 #endif
         reduce_set_pte(parms, conj_vals_int, ntt_pte);
     // print_poly("red(pte)", ntt_pte, parms->coeff_count);
+    print_poly("after reduce_set_pte", ntt_pte, n);                     // RICK
 
     // -- Calculate ntt(m + e) = ntt(reduce(conj_vals_int)) = ntt(ntt_pte)
     //    and store result in ntt_pte. Note: ntt roots (if required) should already be
     //    loaded from above
     ntt_inpl(parms, ntt_roots, ntt_pte);
     // print_poly("ntt(m + e)", ntt_pte, n);
+    print_poly("after ntt_inpl pte", ntt_pte, n);
 
     // -- Debugging
     // intt_roots_initialize(parms, ntt_roots);
@@ -299,6 +301,127 @@ void ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
     poly_add_mod_inpl(c0_s, ntt_pte, n, mod);
     // print_poly("a*s + m + e (ntt form)", c0_s, n);
 }
+
+
+void vicuna_ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
+                             const int8_t *ep_small, SE_PRNG *shareable_prng, ZZ *s_small,
+                             ZZ *ntt_pte, ZZ *ntt_roots, ZZ *c0_s, ZZ *c1, ZZ *s_save, ZZ *c1_save, ZZ *tmp, ZZ *tmp2, ZZ *tmp_pte, ZZ *tmp_pte_scalar, size_t vector_length, const uint32_t *omegaTableShoup)
+{
+    se_assert(parms);
+#ifdef SE_DISABLE_TESTING_CAPABILITY
+    SE_UNUSED(ep_small);
+    SE_UNUSED(s_save);
+    SE_UNUSED(c1_save);
+#endif
+
+    // ==============================================================
+    //   Generate ciphertext: (c[1], c[0]) = (a, [-a*s + m + e]_Rq)
+    // ==============================================================
+    const PolySizeType n = parms->coeff_count;
+    const Modulus *mod   = parms->curr_modulus;
+
+    // ----------------------
+    //     c1 = a <--- U
+    // ----------------------
+    sample_poly_uniform(parms, shareable_prng, c1);
+    // print_poly("rlwe a(c1)", c1, n);
+
+#ifndef SE_DISABLE_TESTING_CAPABILITY
+    se_assert(conj_vals_int || ep_small);
+    // -- At this point, it is safe to send c1 away. This will allow us to re-use c1's memory.
+    //    However, we may be debugging and need to store c1 somewhere for debugging later.
+    // -- Note: This method provides very little memory savings overall, so isn't necessary to use.
+    if (c1_save) memcpy(c1_save, c1, n * sizeof(ZZ));
+#endif
+
+    // ----------------------------
+    //    c0 = [-a*s + m + e]_Rq
+    // ----------------------------
+    // -- Load s (if not already loaded)
+    // -- For now, we require s to be in small form.
+    se_assert(s_small);
+#ifdef SE_SK_NOT_PERSISTENT
+    se_assert(!parms->sample_s);
+    load_sk(parms, s_small);
+#elif defined(SE_SK_PERSISTENT_ACROSS_PRIMES)
+    // -- Note that if we are here, ifft type is not otf, which means that SE_REVERSE_CT_GEN_ENABLED
+    //    cannot be defined. Therefore, we only have to check that the current
+    //    modulus is 0 to know that we are in the first prime of the modulus chain
+    if (parms->curr_modulus_idx == 0)
+    {
+        se_assert(!parms->sample_s);
+        load_sk(parms, s_small);
+    }
+#endif
+    // print_poly_small("s (small)", s_small, parms->coeff_count);
+
+    // -- Expand and store s in c0
+    // print_poly_uint8_full("s (small)", (uint8_t*)s_small, parms->coeff_count/4);
+    // print_poly_small_full("s (small)", s_small, parms->coeff_count);
+    expand_poly_ternary(s_small, parms, c0_s);
+    // print_poly_full("s", c0_s, parms->coeff_count);
+    // print_poly_ternary("s", c0_s, parms->coeff_count, false);
+
+    // -- Calculate [a*s]_Rq = [c1*s]_Rq. This will free up c1 space too.
+    //    First calculate ntt(s) and store in c0_s. Note that this will load
+    //    the ntt roots into ntt_roots memory as well (used later for
+    //    calculating ntt(pte))
+
+    // -- Note: Calling ntt_roots_initialize will do nothing if SE_NTT_OTF is defined
+    ntt_roots_initialize(parms, ntt_roots);
+    //ntt_inpl(parms, ntt_roots, c0_s);                                                 // RICK
+    //printf("ntt_roots ptr = %p\n", ntt_roots);                                        // RICK
+    memcpy(tmp, c0_s, n*sizeof(ZZ));
+    //vicuna_copy(tmp, c0_s, n);                                                        // FUNZIONA MA LENTO
+    //print_poly("c0_s PRIMA di NTT(s)", c0_s, n);                                      // RICK
+    //print_poly("tmp  PRIMA di NTT(s)", tmp, n);                                       // RICK
+    vicuna_ntt_korn_lambiotte_shoup(tmp, c0_s, tmp2, n, vector_length, ntt_roots, omegaTableShoup, parms);
+    //print_poly("c0_s DOPO  di NTT(s)", c0_s, n);                                      // RICK
+#ifndef SE_DISABLE_TESTING_CAPABILITY
+    // -- Save ntt(reduced(s)) for later decryption
+    // print_poly_ternary("s (ntt)", c0_s, parms->coeff_count, false);
+    if (s_save) memcpy(s_save, c0_s, n * sizeof(c0_s[0]));
+        // print_poly_ternary("s_save (ntt)", s_save, parms->coeff_count, false);
+#endif
+    //poly_mult_mod_ntt_form_inpl(c0_s, c1, n, mod);                                // RICK
+    vicuna_mul_mod(c0_s, c0_s, c1_save, *mod, n);
+    // print_poly("rlwe a*s  ", c0_s, n);
+
+    // -- Negate [a*s]_Rq to get [-a*s]_Rq
+    //poly_neg_mod_inpl(c0_s, n, mod);                                              // RICK
+    vicuna_neg_mod(c0_s, c0_s, mod->value, n);
+    // print_poly("rlwe -a*s ", c0_s, n);
+
+    // -- Calculate reduce(m + e) == reduce(conj_vals_int) ---> store in ntt_pte
+#ifndef SE_DISABLE_TESTING_CAPABILITY
+    if (ep_small)
+        reduce_set_e_small(parms, ep_small, ntt_pte);
+    else
+#endif
+        reduce_set_pte(parms, conj_vals_int, ntt_pte);
+    // print_poly("red(pte)", ntt_pte, parms->coeff_count);
+    //print_poly("after reduce_set_pte", ntt_pte, n);                     // RICK
+
+    // -- Calculate ntt(m + e) = ntt(reduce(conj_vals_int)) = ntt(ntt_pte)
+    //    and store result in ntt_pte. Note: ntt roots (if required) should already be
+    //    loaded from above
+    //ntt_inpl(parms, ntt_roots, ntt_pte);                              // RICK
+    memcpy(tmp, ntt_pte, n*sizeof(ZZ));
+    //vicuna_copy(tmp, ntt_pte, n);                                     // FUNZIONA MA LENTO
+    vicuna_ntt_korn_lambiotte_shoup(tmp, ntt_pte, tmp2, n, vector_length, ntt_roots, omegaTableShoup, parms);
+    // print_poly("ntt(m + e)", ntt_pte, n);
+    //print_poly("after ntt_inpl pte", ntt_pte, n);                         // RICK
+
+    // -- Debugging
+    // intt_roots_initialize(parms, ntt_roots);
+    // intt(parms, ntt_roots, ntt_pte);
+    // print_poly_full("intt(ntt(pte))", ntt_pte, parms->coeff_count);
+
+    //poly_add_mod_inpl(c0_s, ntt_pte, n, mod);                         // RICK
+    vicuna_add_mod(c0_s, c0_s, ntt_pte, mod->value, n);
+    // print_poly("a*s + m + e (ntt form)", c0_s, n);
+}
+
 
 bool ckks_next_prime_sym(Parms *parms, ZZ *s)
 {
