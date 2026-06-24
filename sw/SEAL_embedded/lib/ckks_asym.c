@@ -182,13 +182,19 @@ void ckks_asym_init(const Parms *parms, uint8_t *seed, SE_PRNG *prng, int64_t *c
     // -- Note that this prng's seed value should not be shared.
     // printf("About to randomize reset\n");
     prng_randomize_reset(prng, seed);
-
+    printf("Dopo di prng randomize rset\n");       
+    
+    
     // -- Sample ternary polynomial u
     // printf("About to sample small poly ternary\n");
-    if (parms->small_u) { sample_small_poly_ternary_prng_96(n, prng, u); }
+    if (parms->small_u) { 
+        sample_small_poly_ternary_prng_96(n, prng, u);
+        printf("Dopo di sample small poly ternary prng 96\n");        
+    }
     else
     {
         sample_poly_ternary(parms, prng, u);
+        printf("Dopo di smaple poly ternary\n");       
     }
     // print_poly_ternary("u", u, n, parms->small_u);
     // printf("Back from sample small poly ternary\n");
@@ -198,7 +204,9 @@ void ckks_asym_init(const Parms *parms, uint8_t *seed, SE_PRNG *prng, int64_t *c
     memset(e1, 0, n * sizeof(int8_t));
 #else
     sample_add_poly_cbd_generic_inpl_prng_16(conj_vals_int, n, prng);  // now stores [pt+e0]
+    printf("Dopo di sample add poly inpl\n");       
     sample_poly_cbd_generic_prng_16(n, prng, e1);                      // now stores [e1]
+    printf("Dopo di sample add poly inpl e1\n");       
 #endif
 }
 
@@ -324,7 +332,8 @@ void vicuna_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_val
 
     // -- Calculate ntt(u). If requested, save ntt(u) for testing later
     //ntt_inpl(parms, ntt_roots, ntt_u_e1_pte);                                 // RICK
-    vicuna_ntt_korn_lambiotte_shoup(ntt_u_e1_pte, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
+    memcpy(tmp, ntt_u_e1_pte, n*sizeof(ZZ));
+    vicuna_ntt_korn_lambiotte_shoup(tmp, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
     // print_poly("ntt(u) (inside)", ntt_u_e1_pte, n);
 
 #ifndef SE_DISABLE_TESTING_CAPABILITY
@@ -341,7 +350,7 @@ void vicuna_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_val
 
     // -- Calculate [ntt(pk0) . ntt(u)]_Rq. Store result in pk_c0
     //poly_mult_mod_ntt_form_inpl(pk_c0, ntt_u_e1_pte, n, mod);                 // RICK
-    vicuna_mul_mod(pk_c0, ntt_u_e1_pte, pk_c1, *mod, n);
+    vicuna_mul_mod(pk_c0, ntt_u_e1_pte, pk_c0, *mod, n);
     // print_poly("pk0*u (ntt)", pk_c0, n);
 
     // -------------------------
@@ -350,7 +359,8 @@ void vicuna_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_val
     reduce_set_e_small(parms, e1, ntt_u_e1_pte);
     // print_poly("e1 reduced", ntt_u_e1_pte, n);
     //ntt_inpl(parms, ntt_roots, ntt_u_e1_pte);                                 // RICK
-    vicuna_ntt_korn_lambiotte_shoup(ntt_u_e1_pte, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
+    memcpy(tmp, ntt_u_e1_pte, n*sizeof(ZZ));
+    vicuna_ntt_korn_lambiotte_shoup(tmp, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
 
 #ifndef SE_DISABLE_TESTING_CAPABILITY
     if (ntt_e1_save) memcpy(ntt_e1_save, ntt_u_e1_pte, n * sizeof(ntt_u_e1_pte[0]));
@@ -369,7 +379,8 @@ void vicuna_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_val
     reduce_set_pte(parms, conj_vals_int, ntt_u_e1_pte);
     // print_poly("m+e0 reduced", ntt_u_e1_pte, n);
     //ntt_inpl(parms, ntt_roots, ntt_u_e1_pte);                              // RICK
-    vicuna_ntt_korn_lambiotte_shoup(ntt_u_e1_pte, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
+    memcpy(tmp, ntt_u_e1_pte, n*sizeof(ZZ));
+    vicuna_ntt_korn_lambiotte_shoup(tmp, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
     // print_poly("ntt(m+e0)", ntt_u_e1_pte, n);
     //poly_add_mod_inpl(pk_c0, ntt_u_e1_pte, n, mod);                        // RICK
     vicuna_add_mod(pk_c0, pk_c0, ntt_u_e1_pte, mod->value, n);

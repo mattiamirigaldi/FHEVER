@@ -217,28 +217,66 @@ void sample_small_poly_ternary_prng_k(size_t k, PolySizeType n, SE_PRNG *prng, Z
 
 void sample_small_poly_ternary_prng_96(PolySizeType n, SE_PRNG *prng, ZZ *poly)
 {
+    printf("Entrato in sample_small_poly_ternary_prng_96\n");
     se_assert(96 <= n);
     se_assert(prng && poly);
     uint8_t max_multiple = (uint8_t)(0xFE);
-    for (size_t j = 0; j < n; j += 96)
-    {
+
+    // NUOVO:
+    for (size_t j = 0; j < n; j += 96) {
         uint8_t buffer[96];
         prng_fill_buffer(96, prng, &(buffer[0]));
+        size_t i_stop = ((j + 95) < n) ? 96 : (n - j);
+        size_t buf_idx = 0;  // ← indice corrente nel buffer
 
+        for (size_t i = 0; i < i_stop; i++)
+        {
+            uint8_t rand_val = buffer[buf_idx++];
+            
+            // rejection: se esaurisci il buffer, rigenera
+            while (rand_val >= max_multiple) {
+                if (buf_idx >= 96) {
+                    prng_fill_buffer(96, prng, &(buffer[0]));
+                    buf_idx = 0;
+                }
+                rand_val = buffer[buf_idx++];
+            }
+            
+            uint8_t rand_ternary = mod3_uint8input(rand_val);
+            set_small_poly_idx(i + j, rand_ternary, poly);
+        }
+    }
+    /* NON FUNZIONAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA NON FA REJECTION SAMPLING:
+    for (size_t j = 0; j < n; j += 96)
+    {
+        printf("j = %d\n", (int)j);
+        uint8_t buffer[96];
+        prng_fill_buffer(96, prng, &(buffer[0]));
+        printf("dopo prng fill buffer j = %d\n", (int)j);
         size_t i_stop = ((j + 95) < n) ? 96 : (n - j);
 
         for (size_t i = 0; i < i_stop; i++)
         {
+            printf("i = %d\n", (int)i);
             uint8_t rand_val = buffer[i];
-            while (rand_val >= max_multiple) { prng_fill_buffer(1, prng, (void *)&rand_val); }
+            printf("rand val = %d\n", (int)rand_val);
+            while (rand_val >= max_multiple) { 
+                printf("rejection rand val = %d\n", (int)rand_val);
+                prng_fill_buffer(1, prng, (void *)&rand_val); 
+                printf("nuovo rand val = %d\n", (int)rand_val);
+            }
+            printf("dopo whiel\n");
 #ifdef DEBUG_EASYMOD
             uint8_t rand_ternary = rand_val % 3;
 #else
             uint8_t rand_ternary = mod3_uint8input(rand_val);
+            printf("rand ternary = %d\n", (int)rand_ternary);
 #endif
             set_small_poly_idx(i + j, rand_ternary, poly);
+            printf("dopo set small poly idx\n");
         }
     }
+    */
 }
 
 // ---------------------------  Centered Binomial -----------------------------

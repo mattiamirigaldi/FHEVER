@@ -52,8 +52,8 @@ int main(void)
 #endif
 
 #ifdef SE_USE_MALLOC
-    const size_t n =  1024, nprimes = 1;          // FUNZIONAAAAAAA
-    //const size_t n =  2048, nprimes = 1;            // FAMOSO PROBLEMA NATIVO (dicembre) DI SEAL PER N 2048
+    const size_t n =  1024, nprimes = 1;          // FUNZIONAAAAAAA sym
+    //const size_t n =  2048, nprimes = 1;        // FAMOSO PROBLEMA NATIVO (dicembre) DI SEAL PER N 2048
     //const size_t n = 4096, nprimes = 3;
     // const size_t n =  8192, nprimes = 6;
     // const size_t n = 16384, nprimes = 13;
@@ -92,8 +92,8 @@ int main(void)
     //test_ckks_encode(n);                               
 
     //// -- Main tests
-    test_ckks_encode_encrypt_sym(n, nprimes);    
-    //test_ckks_encode_encrypt_asym(n, nprimes);    
+    //test_ckks_encode_encrypt_sym(n, nprimes);    // FUNZIONA 1024
+    test_ckks_encode_encrypt_asym(n, nprimes);    
 
     //// -- Run these tests to verify api
     //// -- Check the result with the adapter by writing output to a text file

@@ -112,6 +112,8 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
     ZZ *ntt_e1_save   = calloc(n, sizeof(ZZ));
     ZZ *ntt_u_save    = calloc(n, sizeof(ZZ));
     ZZ *temp_test_mem = calloc(4 * n, sizeof(ZZ));
+    ZZ *ntt_roots_vicuna      = calloc(n, sizeof(ZZ));
+    ZZ *ntt_u_e1_pte_vicuna   = calloc(n, sizeof(ZZ));
     printf("  ntt_ep_save addr: %p\n", ntt_ep_save);
     printf("  ntt_e1_save addr: %p\n", ntt_e1_save);
     printf("   ntt_u_save addr: %p\n", ntt_u_save);
@@ -181,11 +183,19 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
 #ifdef SE_DEBUG_NO_ERRORS
             memset(ep_small, 0, n * sizeof(int8_t));
 #else
+            printf("Prima di sample poly\n", testnum);         
             sample_poly_cbd_generic_prng_16(n, &prng, ep_small);
+            printf("Dopo di sample poly\n", testnum);         
 #endif
             // print_poly_int8_full("ep_small", ep_small, n);
             // printf("About to init\n");
+            printf("u ptr = %p\n", u);         
+            printf("e1 ptr = %p\n", e1);
+            printf("conj vals int ptr = %p\n", conj_vals_int);         
+            printf("n = %zu\n", n);
+            printf("Prima di asym init\n", testnum);         
             ckks_asym_init(&parms, NULL, &prng, conj_vals_int, u, e1);
+            printf("Dopo di asym init\n", testnum);         
             // printf("Back from init\n");
         }
 
@@ -203,7 +213,11 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
         {
             const Modulus *mod = parms.curr_modulus;
             print_zz(" ***** Modulus", mod->value);
-    
+            
+            // RICK:
+            ntt_roots_initialize(&parms, ntt_roots_vicuna);
+            generate_omegaTable_shoup_u32(ntt_roots_vicuna, omegaTableShoup, n, &parms);
+
 #ifdef SE_ON_NRF5
             ZZ *ntt_ep_save = calloc(n, sizeof(ZZ));  // ntt(reduced(ep)) or reduced(ep)
             ZZ *ntt_e1_save = calloc(n, sizeof(ZZ));
@@ -226,13 +240,27 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
             // if (ntt_e1_ptr) print_poly_full("ntt e1  ", ntt_e1_ptr, n);
 
             // -- Per prime Encode + Encrypt
+
             /*
-            ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, ntt_u_e1_pte,
-                                     ntt_u_save, ntt_e1_save, pk_c0, pk_c1);                 */    // RICK
+            // VERSIONE SCALARE: FUNZIONA
             CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_before[i]);     // LETTURA CSR
-            vicuna_ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, ntt_u_e1_pte, 
+            ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, ntt_u_e1_pte,
+                                     ntt_u_save, ntt_e1_save, pk_c0, pk_c1);                     // RICK
+            CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_after[i]);     // LETTURA CSR
+            printf("CYCLES BEFORE: %d\n", cycles_vicuna_before[i]);         
+            printf("CYCLES AFTER : %d\n", cycles_vicuna_after[i]);         
+            printf("CYCLES        :%d\n", cycles_vicuna_after[i]-cycles_vicuna_before[i]);         
+            */
+
+            // VERSIONE VETTORIALE:
+            CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_before[i]);     // LETTURA CSR
+            vicuna_ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots_vicuna, ntt_u_e1_pte_vicuna, 
                                     ntt_u_save, ntt_e1_save, pk_c0,pk_c1, tmp, vector_length, omegaTableShoup);
             CSR_READ(CSR_REG_MCYCLE, &cycles_vicuna_after[i]);     // LETTURA CSR
+            printf("CYCLES BEFORE: %d\n", cycles_vicuna_before[i]);         
+            printf("CYCLES AFTER : %d\n", cycles_vicuna_after[i]);         
+            printf("CYCLES        :%d\n", cycles_vicuna_after[i]-cycles_vicuna_before[i]);         
+
             print_poly_int64("conj_vals_int      ", conj_vals_int, n);
 
             // -- Debugging
@@ -258,11 +286,12 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
             print_poly("ntt(s) * ntt(e1)", ntt_e1_save, n);
 
             print_poly("ntt(u) * ntt(ep)", ntt_u_save, n);
-            poly_add_mod_inpl(ntt_u_save, ntt_e1_save, n, mod);
+            poly_add_mod_inpl(ntt_u_save, ntt_e1_save, n, mod);               
             print_poly("ntt(u) * ntt(ep) + ntt(s) * ntt(e1)", ntt_u_save, n);
 
-            print_poly("ntt(m + e0)", ntt_u_e1_pte, n);
-            poly_add_mod_inpl(ntt_u_e1_pte, ntt_u_save, n, mod);
+            print_poly("ntt(m + e0)", ntt_u_e1_pte_vicuna, n);
+            //poly_add_mod_inpl(ntt_u_e1_pte, ntt_u_save, n, mod);                      //RICK
+            poly_add_mod_inpl(ntt_u_e1_pte_vicuna, ntt_u_save, n, mod);                 //RICK
             print_poly("ntt(u) * ntt(ep) + ntt(s) * ntt(e1) + ntt(m + e0)", ntt_u_e1_pte, n);
             ZZ *pterr = ntt_u_e1_pte;
 
@@ -289,9 +318,17 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
             // -- Note: This will only decode if values is non-zero. Otherwise, will just decrypt.
             // -- Note: sizeof(max(ntt_roots, ifft_roots)) must be passed as temp memory to undo
             //    ifft.
+
             bool s_test_save_small = 0;
+            /*
+            // FUNZIONA: SCALARE
             check_decode_decrypt_inpl(pk_c0, pk_c1, v, vlen, ntt_s_save, s_test_save_small, pterr,
                                       index_map, &parms, temp_test_mem);
+            */
+
+            
+            check_decode_decrypt_inpl(pk_c0, pk_c1, v, vlen, ntt_s_save, s_test_save_small, ntt_u_e1_pte_vicuna,
+                                      index_map, &parms, temp_test_mem); 
 
             // -- Done checking this prime, now try next prime if requested
             // -- Note: This does nothing to u if u is in small form
@@ -361,9 +398,6 @@ void test_ckks_asym_base(size_t n, size_t nprimes, bool test_message)
 #endif
     delete_parameters(&parms);
 
-    for(int i=0; i<nprimes; i++){
-        printf("%d\n", cycles_vicuna_after[i]-cycles_vicuna_before[i]);         
-    }
 }
 
 /**
