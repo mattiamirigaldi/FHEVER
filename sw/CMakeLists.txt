@@ -440,7 +440,6 @@ if((${PROJECT} MATCHES "SEAL_embedded") OR (${PROJECT} MATCHES "vv_ntt_ct") OR (
   target_link_libraries(${MAINFILE}.elf PRIVATE seal_embedded)
 endif()
 
-
 # Setting-up the linker
 SET(LINKER_SCRIPT "${LINK_FOLDER}/${LINK_FILE}")
 message( "${Magenta}Linker file: ${LINKER_SCRIPT}${ColourReset}")
