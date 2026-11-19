@@ -1,0 +1,6 @@
+cUiSetViewStatus {VX_CO_45} {layout} {1}
+cUiSetViewStatus {VX_CO_45} {logical} {0}
+cUiSetViewStatus {VX_CO_45} {abstract.pin} {0}
+cUiSetViewStatus {VX_CO_45} {abstract.ext} {0}
+cUiSetViewStatus {VX_CO_45} {abstract} {0}
+cUiSetViewStatus {VX_CO_45} {abstract.ver} {0}

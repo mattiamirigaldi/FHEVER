@@ -1,0 +1,6 @@
+cUiSetViewStatus {SEALRING_1KX1K} {layout} {1}
+cUiSetViewStatus {SEALRING_1KX1K} {logical} {0}
+cUiSetViewStatus {SEALRING_1KX1K} {abstract.pin} {0}
+cUiSetViewStatus {SEALRING_1KX1K} {abstract.ext} {0}
+cUiSetViewStatus {SEALRING_1KX1K} {abstract} {0}
+cUiSetViewStatus {SEALRING_1KX1K} {abstract.ver} {0}

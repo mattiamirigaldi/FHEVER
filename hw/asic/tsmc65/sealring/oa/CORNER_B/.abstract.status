@@ -1,0 +1,8 @@
+cUiMoveCellToBin {CORNER_B} {Corner}
+cUiSelectCellP {CORNER_B}
+cUiSetViewStatus {CORNER_B} {layout} {1}
+cUiSetViewStatus {CORNER_B} {logical} {0}
+cUiSetViewStatus {CORNER_B} {abstract.pin} {3}
+cUiSetViewStatus {CORNER_B} {abstract.ext} {1}
+cUiSetViewStatus {CORNER_B} {abstract} {3}
+cUiSetViewStatus {CORNER_B} {abstract.ver} {0}

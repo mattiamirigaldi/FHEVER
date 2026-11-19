@@ -1,0 +1,6 @@
+cUiSetViewStatus {VIA7_8} {layout} {1}
+cUiSetViewStatus {VIA7_8} {logical} {0}
+cUiSetViewStatus {VIA7_8} {abstract.pin} {0}
+cUiSetViewStatus {VIA7_8} {abstract.ext} {0}
+cUiSetViewStatus {VIA7_8} {abstract} {0}
+cUiSetViewStatus {VIA7_8} {abstract.ver} {0}

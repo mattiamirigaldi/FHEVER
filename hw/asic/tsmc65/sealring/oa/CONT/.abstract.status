@@ -1,0 +1,6 @@
+cUiSetViewStatus {CONT} {layout} {1}
+cUiSetViewStatus {CONT} {logical} {0}
+cUiSetViewStatus {CONT} {abstract.pin} {0}
+cUiSetViewStatus {CONT} {abstract.ext} {0}
+cUiSetViewStatus {CONT} {abstract} {0}
+cUiSetViewStatus {CONT} {abstract.ver} {0}

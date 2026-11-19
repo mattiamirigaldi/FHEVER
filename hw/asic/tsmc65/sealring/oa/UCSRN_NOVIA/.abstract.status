@@ -1,0 +1,7 @@
+cUiMoveCellToBin {UCSRN_NOVIA} {IO}
+cUiSetViewStatus {UCSRN_NOVIA} {layout} {1}
+cUiSetViewStatus {UCSRN_NOVIA} {logical} {0}
+cUiSetViewStatus {UCSRN_NOVIA} {abstract.pin} {3}
+cUiSetViewStatus {UCSRN_NOVIA} {abstract.ext} {1}
+cUiSetViewStatus {UCSRN_NOVIA} {abstract} {3}
+cUiSetViewStatus {UCSRN_NOVIA} {abstract.ver} {0}

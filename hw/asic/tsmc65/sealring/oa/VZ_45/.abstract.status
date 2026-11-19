@@ -1,0 +1,6 @@
+cUiSetViewStatus {VZ_45} {layout} {1}
+cUiSetViewStatus {VZ_45} {logical} {0}
+cUiSetViewStatus {VZ_45} {abstract.pin} {0}
+cUiSetViewStatus {VZ_45} {abstract.ext} {0}
+cUiSetViewStatus {VZ_45} {abstract} {0}
+cUiSetViewStatus {VZ_45} {abstract.ver} {0}

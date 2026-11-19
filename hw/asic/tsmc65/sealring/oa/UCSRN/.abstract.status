@@ -1,0 +1,7 @@
+cUiMoveCellToBin {UCSRN} {IO}
+cUiSetViewStatus {UCSRN} {layout} {1}
+cUiSetViewStatus {UCSRN} {logical} {0}
+cUiSetViewStatus {UCSRN} {abstract.pin} {3}
+cUiSetViewStatus {UCSRN} {abstract.ext} {1}
+cUiSetViewStatus {UCSRN} {abstract} {3}
+cUiSetViewStatus {UCSRN} {abstract.ver} {0}

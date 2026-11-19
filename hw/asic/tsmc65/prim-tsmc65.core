@@ -1,0 +1,59 @@
+CAPI=2:
+
+# Copyright 2022 EPFL and Politecnico di Torino.
+# Solderpad Hardware License, Version 2.1, see LICENSE.md for details.
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# File: prim-tsmc65.core
+# Author: Michele Caon, Vincenzo Petrolo
+# Date: 10/10/2024
+# Description: TSMC 65nm primitives
+name: "polito:vlsi:prim-tsmc65:0.1.0"
+description: "Technology-specific files for TSMC65"
+filesets:
+  # RTL simulation models
+  rtl:
+    files:
+    - rtl/pad_cell_inout.sv
+    - rtl/pad_cell_input.sv
+    - rtl/pad_cell_output.sv
+    - rtl/prim_tsmc65_clk.sv
+    - rtl/cv32e40px_clock_gate.sv
+    - rtl/tsmc65_pad_cell_inout.sv
+    - rtl/tsmc65_pad_cell_input.sv
+    - rtl/tsmc65_pad_cell_output.sv
+    - rtl/sram_wrapper.sv
+    file_type: systemVerilogSource
+
+  # Post-synthesis simulation models
+  rtl-postsyn:
+    files:
+    - std-cells/verilog/tcbn65lphvt.v
+    - std-cells/verilog/tcbn65lplvt.v
+    - symlinks/MEMORIES/ts1n65lpll1024x32m8_220a/VERILOG/ts1n65lpll1024x32m8_220a_ss1p08v125c.v
+    - symlinks/MEMORIES/ts1n65lpll2048x32m8_220a/VERILOG/ts1n65lpll2048x32m8_220a_ss1p08v125c.v
+    - symlinks/MEMORIES/ts1n65lpll4096x32m8_220a/VERILOG/ts1n65lpll4096x32m8_220a_ss1p08v125c.v
+    - symlinks/MEMORIES/ts1n65lpll8192x32m16_220a/VERILOG/ts1n65lpll8192x32m16_220a_ss1p08v125c.v
+    - pads/vlog/tpdn65lpnv2od3.v
+    file_type: verilogSource
+
+  # Post-layout models
+  rtl-postpnr:
+    files:
+    - symlinks/PDK/Front_End/verilog/tcbn65lplvt_200a/tcbn65lplvt_pwr.v
+    - memories/ts1n65lpll8192x32m16_220a_tt1p2v25c_pg.v
+    - pads/vlog/tpdn65lpnv2od3.v
+    file_type: verilogSource
+
+targets:
+  default:
+    filesets:
+      - target_asic_synthesis ? (rtl)
+      # - target_sim_postlayout_timing ? (rtl)
+      - target_sim_postlayout_timing ? (rtl-postpnr)
+      # - target_sim_postlayout ? (rtl)
+      - target_sim_postlayout ? (rtl-postpnr)
+      - target_sim_postsynthesis ? (rtl-postsyn)
+      - target_sim_rtl_tsmc65 ? (rtl)
+      - target_sim_rtl_tsmc65 ? (rtl-postsyn)
+      # - target_sim_rtl_tsmc65 ? (rtl-postpnr)

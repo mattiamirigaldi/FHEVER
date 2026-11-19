@@ -1,0 +1,7 @@
+cUiMoveCellToBin {N65CHIPCDU2_New} {IO}
+cUiSetViewStatus {N65CHIPCDU2_New} {layout} {1}
+cUiSetViewStatus {N65CHIPCDU2_New} {logical} {0}
+cUiSetViewStatus {N65CHIPCDU2_New} {abstract.pin} {3}
+cUiSetViewStatus {N65CHIPCDU2_New} {abstract.ext} {1}
+cUiSetViewStatus {N65CHIPCDU2_New} {abstract} {3}
+cUiSetViewStatus {N65CHIPCDU2_New} {abstract.ver} {0}
