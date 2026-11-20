@@ -1,4 +1,4 @@
-// Auto-generated on Wed May 27 05:21:58 PM CEST 2026
+// Auto-generated on Thu Nov 19 16:40:11 CET 2026
 
 // Vector coprocessor default configuration package
 //
@@ -11,10 +11,10 @@
 // the vproc_core module can override any parameter with a different value.
 
 // Configuration details:
-// - Vector register width: 128 bits
+// - Vector register width: 512 bits
 // - Vector pipelines:
 //   * Pipeline 0: 32 bits wide, contains VLSU, VALU, VMUL, VSLD, VELEM
-//     Uses 1 128-bit vreg read ports and write port 0
+//     Uses 1 512-bit vreg read ports and write port 0
 // - Vector register file needs 2 read ports and 1 write ports
 
 package vproc_config;
@@ -22,7 +22,7 @@ package vproc_config;
     import vproc_pkg::*;
 
     parameter vreg_type    VREG_TYPE                   = VREG_GENERIC;
-    parameter int unsigned VREG_W                      = 128;
+    parameter int unsigned VREG_W                      = 512;
     parameter int unsigned VPORT_RD_CNT                = 2;
     parameter int unsigned VPORT_RD_W   [VPORT_RD_CNT] = '{default: VREG_W};
     parameter int unsigned VPORT_WR_CNT                = 1;

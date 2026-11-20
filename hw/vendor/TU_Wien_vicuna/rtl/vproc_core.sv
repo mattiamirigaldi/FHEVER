@@ -128,12 +128,12 @@ module vproc_core import vproc_pkg::*; #(
 
     typedef int unsigned ASSIGN_VADDR_RD_W_RET_T[VPORT_RD_CNT];
     typedef int unsigned ASSIGN_VADDR_WR_W_RET_T[VPORT_WR_CNT];
-    function static ASSIGN_VADDR_RD_W_RET_T ASSIGN_VADDR_RD_W();
+    function automatic ASSIGN_VADDR_RD_W_RET_T ASSIGN_VADDR_RD_W();
         for (int i = 0; i < VPORT_RD_CNT; i++) begin
             ASSIGN_VADDR_RD_W[i] = 5 + $clog2(VREG_W / VPORT_RD_W[i]);
         end
     endfunction
-    function static ASSIGN_VADDR_WR_W_RET_T ASSIGN_VADDR_WR_W();
+    function automatic ASSIGN_VADDR_WR_W_RET_T ASSIGN_VADDR_WR_W();
         for (int i = 0; i < VPORT_WR_CNT; i++) begin
             ASSIGN_VADDR_WR_W[i] = 5 + $clog2(VREG_W / VPORT_WR_W[i]);
         end
@@ -142,7 +142,7 @@ module vproc_core import vproc_pkg::*; #(
     localparam int unsigned VADDR_RD_W[VPORT_RD_CNT] = ASSIGN_VADDR_RD_W();
     localparam int unsigned VADDR_WR_W[VPORT_WR_CNT] = ASSIGN_VADDR_WR_W();
 
-    function static int unsigned MAX_VPORT_RD_SLICE(
+    function automatic int unsigned MAX_VPORT_RD_SLICE(
         int unsigned SRC[VPORT_RD_CNT], int unsigned OFFSET, int unsigned CNT
     );
         MAX_VPORT_RD_SLICE = 0;
@@ -152,7 +152,7 @@ module vproc_core import vproc_pkg::*; #(
             end
         end
     endfunction
-    function static int unsigned MAX_VPORT_WR_SLICE(
+    function automatic int unsigned MAX_VPORT_WR_SLICE(
         int unsigned SRC[VPORT_WR_CNT], int unsigned OFFSET, int unsigned CNT
     );
         MAX_VPORT_WR_SLICE = 0;

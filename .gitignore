@@ -71,3 +71,7 @@ flow/OpenROAD-flow-scripts
 # User-dependent configuration files
 .vscode
 private/
+
+hw/asic/vicuna-sv2v/vicuna_sv2v.sh
+fpga_results/
+hw/asic/vicuna-sv2v/

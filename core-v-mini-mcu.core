@@ -33,6 +33,7 @@ filesets:
     - x-heep:ip:dma_subsystem
     - x-heep:ip:i2s
     - x-heep:ip:power_manager
+    - tuw:vicuna:core
     - x-heep:ip:fast_intr_ctrl
     - x-heep:ip:obi_fifo
     - x-heep:ip:pdm2pcm
@@ -67,7 +68,6 @@ filesets:
     depend:
     - x-heep::packages
     - x-heep:ip:pad_control
-    - tuw:vicuna:core
     files:
     - hw/system/x_heep_system.sv
     - hw/system/pad_ring.sv
@@ -109,6 +109,11 @@ filesets:
   ip-asic:
     depend:
     - technology::prim_mytech
+
+  # TSMC 65nm technology cells (clock gates, pads, SRAM wrapper)
+  ip-asic-tsmc65:
+    depend:
+    - polito:vlsi:prim-tsmc65
 
   rtl-sky130:
     files:
@@ -494,7 +499,9 @@ targets:
     - SYNTHESIS=true
     - REMOVE_OBI_FIFO
     filesets_append:
-    - ip-asic
+    - ip-asic-tsmc65
+    # NOTE: edalize's design_compiler backend does not forward vlogparams,
+    # X_EXT/COREV_PULP/FPU are set in dc_script.tcl via `elaborate -parameters`.
     toplevel: [core_v_mini_mcu]
     tools:
       design_compiler:
