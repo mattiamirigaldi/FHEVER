@@ -35,3 +35,7 @@ set_output_delay $OUTPUT_DELAY -clock SYSTEM_CLK [all_outputs]
 
 # Reset is asynchronous
 set_false_path -from [get_ports rst_ni]
+
+# I2S serial clock output is derived from clk_i (clock-as-data to an output
+# port, -396 ns artefact): not a functional register-to-register path
+set_false_path -to [get_ports -quiet i2s_sck_o]

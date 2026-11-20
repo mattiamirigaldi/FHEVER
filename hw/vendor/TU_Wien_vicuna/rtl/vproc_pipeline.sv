@@ -13,7 +13,7 @@ module vproc_pipeline import vproc_pkg::*; #(
         parameter int unsigned          MAX_VADDR_W         = 5,    // max addr width
         parameter int unsigned          VPORT_CNT           = 1,
         parameter int unsigned          VPORT_W [VPORT_CNT] = '{0},
-        parameter int unsigned          VADDR_W [VPORT_CNT] = '{0},
+        parameter logic [VPORT_CNT-1:0][31:0] VADDR_W = '0,
         parameter bit [VPORT_CNT-1:0]   VPORT_BUFFER        = '0,   // buffer port
         parameter int unsigned          MAX_OP_W            = 64,
         parameter int unsigned          OP_CNT              = 1,

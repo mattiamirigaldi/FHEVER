@@ -34,7 +34,7 @@ module vproc_core import vproc_pkg::*; #(
         parameter bit [BUF_FLAGS_W-1:0]  BUF_FLAGS                = vproc_config::BUF_FLAGS,
 
         parameter bit                    DONT_CARE_ZERO           = 1'b0, // init don't cares to 0
-        parameter bit                    ASYNC_RESET              = 1'b0  // rst_ni is async
+        parameter bit                    ASYNC_RESET              = vproc_config::ASYNC_RESET  // rst_ni is async
     )(
         input  logic                     clk_i,
         input  logic                     rst_ni,
@@ -126,21 +126,46 @@ module vproc_core import vproc_pkg::*; #(
         end
     endgenerate
 
-    typedef int unsigned ASSIGN_VADDR_RD_W_RET_T[VPORT_RD_CNT];
-    typedef int unsigned ASSIGN_VADDR_WR_W_RET_T[VPORT_WR_CNT];
+    // Packed arrays: Design Compiler cannot elaborate functions returning unpacked arrays
+    typedef logic [VPORT_RD_CNT-1:0][31:0] ASSIGN_VADDR_RD_W_RET_T;
+    typedef logic [VPORT_WR_CNT-1:0][31:0] ASSIGN_VADDR_WR_W_RET_T;
     function automatic ASSIGN_VADDR_RD_W_RET_T ASSIGN_VADDR_RD_W();
+        ASSIGN_VADDR_RD_W = '0;
         for (int i = 0; i < VPORT_RD_CNT; i++) begin
             ASSIGN_VADDR_RD_W[i] = 5 + $clog2(VREG_W / VPORT_RD_W[i]);
         end
     endfunction
     function automatic ASSIGN_VADDR_WR_W_RET_T ASSIGN_VADDR_WR_W();
+        ASSIGN_VADDR_WR_W = '0;
         for (int i = 0; i < VPORT_WR_CNT; i++) begin
             ASSIGN_VADDR_WR_W[i] = 5 + $clog2(VREG_W / VPORT_WR_W[i]);
         end
     endfunction
 
-    localparam int unsigned VADDR_RD_W[VPORT_RD_CNT] = ASSIGN_VADDR_RD_W();
-    localparam int unsigned VADDR_WR_W[VPORT_WR_CNT] = ASSIGN_VADDR_WR_W();
+    localparam ASSIGN_VADDR_RD_W_RET_T VADDR_RD_W = ASSIGN_VADDR_RD_W();
+    localparam ASSIGN_VADDR_WR_W_RET_T VADDR_WR_W = ASSIGN_VADDR_WR_W();
+
+    // max over a slice of the packed VADDR arrays
+    function automatic int unsigned MAX_VADDR_RD_SLICE(
+        ASSIGN_VADDR_RD_W_RET_T SRC, int unsigned OFFSET, int unsigned CNT
+    );
+        MAX_VADDR_RD_SLICE = 0;
+        for (int i = 0; i < CNT; i++) begin
+            if (SRC[OFFSET + i] > MAX_VADDR_RD_SLICE) begin
+                MAX_VADDR_RD_SLICE = SRC[OFFSET + i];
+            end
+        end
+    endfunction
+    function automatic int unsigned MAX_VADDR_WR_SLICE(
+        ASSIGN_VADDR_WR_W_RET_T SRC, int unsigned OFFSET, int unsigned CNT
+    );
+        MAX_VADDR_WR_SLICE = 0;
+        for (int i = 0; i < CNT; i++) begin
+            if (SRC[OFFSET + i] > MAX_VADDR_WR_SLICE) begin
+                MAX_VADDR_WR_SLICE = SRC[OFFSET + i];
+            end
+        end
+    endfunction
 
     function automatic int unsigned MAX_VPORT_RD_SLICE(
         int unsigned SRC[VPORT_RD_CNT], int unsigned OFFSET, int unsigned CNT
@@ -164,9 +189,9 @@ module vproc_core import vproc_pkg::*; #(
     endfunction
 
     localparam int unsigned MAX_VPORT_RD_W = MAX_VPORT_RD_SLICE(VPORT_RD_W, 0, VPORT_RD_CNT);
-    localparam int unsigned MAX_VADDR_RD_W = MAX_VPORT_RD_SLICE(VADDR_RD_W, 0, VPORT_RD_CNT);
+    localparam int unsigned MAX_VADDR_RD_W = MAX_VADDR_RD_SLICE(VADDR_RD_W, 0, VPORT_RD_CNT);
     localparam int unsigned MAX_VPORT_WR_W = MAX_VPORT_WR_SLICE(VPORT_WR_W, 0, VPORT_WR_CNT);
-    localparam int unsigned MAX_VADDR_WR_W = MAX_VPORT_WR_SLICE(VADDR_WR_W, 0, VPORT_WR_CNT);
+    localparam int unsigned MAX_VADDR_WR_W = MAX_VADDR_WR_SLICE(VADDR_WR_W, 0, VPORT_WR_CNT);
     localparam int unsigned MAX_VPORT_W    = (MAX_VPORT_RD_W > MAX_VPORT_WR_W) ? MAX_VPORT_RD_W : MAX_VPORT_WR_W;
     localparam int unsigned MAX_VADDR_W    = (MAX_VADDR_RD_W > MAX_VPORT_WR_W) ? MAX_VADDR_RD_W : MAX_VADDR_WR_W;
 
@@ -919,10 +944,10 @@ module vproc_core import vproc_pkg::*; #(
 `ifndef VERILATOR
             // Currently not possible in Verilator due to https://github.com/verilator/verilator/issues/3433
             localparam int unsigned PIPE_VPORT_W[PIPE_VPORT_CNT[i]]  = VPORT_RD_W[PIPE_VPORT_IDX[i] +: PIPE_VPORT_CNT[i]];
-            localparam int unsigned PIPE_VADDR_W[PIPE_VPORT_CNT[i]]  = VADDR_RD_W[PIPE_VPORT_IDX[i] +: PIPE_VPORT_CNT[i]];
+            localparam logic [PIPE_VPORT_CNT[i]-1:0][31:0] PIPE_VADDR_W = VADDR_RD_W[PIPE_VPORT_IDX[i] +: PIPE_VPORT_CNT[i]];
 `endif
             localparam int unsigned PIPE_MAX_VPORT_W = MAX_VPORT_RD_SLICE(VPORT_RD_W, PIPE_VPORT_IDX[i], PIPE_VPORT_CNT[i]);
-            localparam int unsigned PIPE_MAX_VADDR_W = MAX_VPORT_RD_SLICE(VADDR_RD_W, PIPE_VPORT_IDX[i], PIPE_VPORT_CNT[i]);
+            localparam int unsigned PIPE_MAX_VADDR_W = MAX_VADDR_RD_SLICE(VADDR_RD_W, PIPE_VPORT_IDX[i], PIPE_VPORT_CNT[i]);
 
             localparam bit [PIPE_VPORT_CNT[i]-1:0] PIPE_VPORT_BUFFER = {{(PIPE_VPORT_CNT[i]-1){1'b0}}, 1'b1};
 

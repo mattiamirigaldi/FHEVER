@@ -55,6 +55,24 @@ endif
 endif
 endif
 
+# Technology-dependent implementation options (defaults: generic RTL)
+#  - VREG_TYPE:   VREG_GENERIC (default), VREG_XLNX_RAM32M (Xilinx LUTRAM),
+#                 VREG_ASIC (single flip-flop array shared by all read ports)
+#  - MUL_TYPE:    MUL_GENERIC (default), MUL_XLNX_DSP48E1 (Xilinx DSP)
+#  - ASYNC_RESET: 0 (default, synchronous reset) or 1 (asynchronous rst_ni)
+VREG_TYPE   ?= VREG_GENERIC
+MUL_TYPE    ?= MUL_GENERIC
+ASYNC_RESET ?= 0
+ifeq ($(filter $(VREG_TYPE),VREG_GENERIC VREG_XLNX_RAM32M VREG_ASIC),)
+$(error Unknown VREG_TYPE $(VREG_TYPE))
+endif
+ifeq ($(filter $(MUL_TYPE),MUL_GENERIC MUL_XLNX_DSP48E1),)
+$(error Unknown MUL_TYPE $(MUL_TYPE))
+endif
+ifeq ($(filter $(ASYNC_RESET),0 1),)
+$(error ASYNC_RESET must be 0 or 1)
+endif
+
 # default widths of vector pipelines based on VPORT_POLICY
 ifeq ($(VPORT_POLICY), few)
   VPIPE_W_DFLT := $(shell echo $$(($(VREG_W) / 2)))
@@ -161,7 +179,7 @@ $(VPROC_CONFIG_PKG):
 	echo ""                                                                                 >>$@; \
 	echo "    import vproc_pkg::*;"                                                         >>$@; \
 	echo ""                                                                                 >>$@; \
-	echo "    parameter vreg_type    VREG_TYPE                   = VREG_GENERIC;"           >>$@; \
+	echo "    parameter vreg_type    VREG_TYPE                   = $(VREG_TYPE);"           >>$@; \
 	echo "    parameter int unsigned VREG_W                      = $(VREG_W);"              >>$@; \
 	echo "    parameter int unsigned VPORT_RD_CNT                = $$vport_rd_cnt;"         >>$@; \
 	echo "    parameter int unsigned VPORT_RD_W   [VPORT_RD_CNT] = '{default: VREG_W};"     >>$@; \
@@ -179,7 +197,8 @@ $(VPROC_CONFIG_PKG):
 	echo ""                                                                                 >>$@; \
 	echo "    parameter int unsigned VLSU_QUEUE_SZ               = 4;"                      >>$@; \
 	echo "    parameter bit [VLSU_FLAGS_W-1:0] VLSU_FLAGS        = '0;"                     >>$@; \
-	echo "    parameter mul_type     MUL_TYPE                    = MUL_GENERIC;"            >>$@; \
+	echo "    parameter mul_type     MUL_TYPE                    = $(MUL_TYPE);"            >>$@; \
+	echo "    parameter bit          ASYNC_RESET                 = 1'b$(ASYNC_RESET);"      >>$@; \
 	echo ""                                                                                 >>$@; \
 	echo "    parameter int unsigned INSTR_QUEUE_SZ              = 2;"                      >>$@; \
 	echo "    parameter bit [BUF_FLAGS_W-1:0] BUF_FLAGS          = $${buf_flags};"          >>$@; \

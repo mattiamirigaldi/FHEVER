@@ -164,14 +164,22 @@ module vproc_vregfile #(
                 end
 
                 vproc_pkg::VREG_ASIC: begin
-                    for (genvar gr = 0; gr < PORT_RD_CNT_TOTAL; gr++) begin
+                    // Single storage array shared by all read ports. It is written by ONE
+                    // always_ff for all write ports (upstream wrote ram_asic from one
+                    // always_ff per read/write-port pair: multiple drivers, not
+                    // synthesizable). wr_data == wr_data_i[gw] for VREG_ASIC.
+                    if (gw == 0) begin : gen_asic_write
                         always_ff @(posedge clk_i) begin
-                            for (int i = 0; i < MAX_PORT_W / 8; i++) begin
-                                if (wr_we_i[gw] & wr_be_i[gw][i]) begin
-                                    ram_asic[wr_addr_i[gw]][i*8 +: 8] <= wr_data[i*8 +: 8];
+                            for (int w = 0; w < PORT_WR_CNT; w++) begin
+                                for (int i = 0; i < MAX_PORT_W / 8; i++) begin
+                                    if (wr_we_i[w] & wr_be_i[w][i]) begin
+                                        ram_asic[wr_addr_i[w]][i*8 +: 8] <= wr_data_i[w][i*8 +: 8];
+                                    end
                                 end
                             end
                         end
+                    end
+                    for (genvar gr = 0; gr < PORT_RD_CNT_TOTAL; gr++) begin
                         assign rd_data[gr][gw] = ram_asic[rd_addr[gr][gw]];
                     end
                 end

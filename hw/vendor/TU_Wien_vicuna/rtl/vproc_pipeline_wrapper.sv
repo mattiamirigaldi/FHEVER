@@ -17,10 +17,10 @@ module vproc_pipeline_wrapper import vproc_pkg::*; #(
         parameter int unsigned          VPORT_OFFSET       = 0,
         parameter int unsigned          VREGFILE_VPORT_CNT = 1,
         parameter int unsigned          VREGFILE_VPORT_W[VREGFILE_VPORT_CNT] = '{0},
-        parameter int unsigned          VREGFILE_VADDR_W[VREGFILE_VPORT_CNT] = '{0},
+        parameter logic [VREGFILE_VPORT_CNT-1:0][31:0] VREGFILE_VADDR_W = '0,
 `else
         parameter int unsigned          VPORT_W[VPORT_CNT] = '{0},
-        parameter int unsigned          VADDR_W[VPORT_CNT] = '{0},
+        parameter logic [VPORT_CNT-1:0][31:0] VADDR_W = '0,
 `endif
         parameter bit [VPORT_CNT-1:0]   VPORT_BUFFER       = '0,   // buffer port
         parameter bit                   VPORT_V0           = '0,   // use dedicated v0 read port
@@ -87,7 +87,7 @@ module vproc_pipeline_wrapper import vproc_pkg::*; #(
         end
     endfunction
     localparam int unsigned VPORT_W[VPORT_CNT] = VERILATOR_ARRAY_SLICE(VREGFILE_VPORT_W);
-    localparam int unsigned VADDR_W[VPORT_CNT] = VERILATOR_ARRAY_SLICE(VREGFILE_VADDR_W);
+    localparam logic [VPORT_CNT-1:0][31:0] VADDR_W = VREGFILE_VADDR_W[VPORT_OFFSET +: VPORT_CNT];
 `endif
 
     // OPERAND DEFINITIONS

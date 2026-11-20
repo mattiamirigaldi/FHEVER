@@ -14,16 +14,20 @@
 #   USE_UPF     1 = load core-v-mini-mcu.dc.upf (default 0)
 #   RUN_TAG     archive reports in sweep_<RUN_TAG> instead of output_<date>
 #   KEEP_SHELL  1 = stay in dc_shell at the end instead of exiting (default 0)
-
-set_host_options -max_cores 16
-
-set SET_LIBS ${SCRIPT_DIR}/set_libs.tcl
-set CONSTRAINTS ${SCRIPT_DIR}/set_constraints.tcl
+#   DC_CORES    cores used by DC (default 16)
+#   PRECOMPILED_DDC  read this elaborated ddc instead of analyze/elaborate
+#   PATH_PROFILE 0 = skip per_block_path_profile.rpt (default 1, slow)
+#   ARCHIVE     0 = do not copy reports to scripts/synthesis/reports (default 1)
 
 proc env_or {name default} {
     if {[info exists ::env($name)] && $::env($name) ne ""} { return $::env($name) }
     return $default
 }
+
+set_host_options -max_cores [env_or DC_CORES 16]
+
+set SET_LIBS ${SCRIPT_DIR}/set_libs.tcl
+set CONSTRAINTS ${SCRIPT_DIR}/set_constraints.tcl
 
 set DIAG_MODE  [env_or DIAG_MODE 1]
 set ELAB_ONLY  [env_or ELAB_ONLY 0]
@@ -42,18 +46,27 @@ define_design_lib WORK -path ./work
 
 # ---------------------------------------------------------------- read / elab
 set_app_var hdlin_keep_signal_name all_driven
-source ${READ_SOURCES}.tcl
+set PRECOMPILED_DDC [env_or PRECOMPILED_DDC ""]
+if {$PRECOMPILED_DDC ne ""} {
+    # reuse an elaborated design (same RTL, same parameters)
+    puts "=== reading precompiled design $PRECOMPILED_DDC ==="
+    read_ddc $PRECOMPILED_DDC
+    current_design ${TOP_MODULE}
+    link
+} else {
+    source ${READ_SOURCES}.tcl
 
-# edalize does not forward FuseSoC vlogparams to DC: pass them here.
-# Without X_EXT=1 the CV32E40X has no XIF and Vicuna is optimized away.
-elaborate ${TOP_MODULE} -parameters "X_EXT=${X_EXT},COREV_PULP=${COREV_PULP},FPU=${FPU}"
-# elaborate names the design <top>_<params>; restore the plain module name
-rename_design [current_design_name] ${TOP_MODULE}
-current_design ${TOP_MODULE}
-link
+    # edalize does not forward FuseSoC vlogparams to DC: pass them here.
+    # Without X_EXT=1 the CV32E40X has no XIF and Vicuna is optimized away.
+    elaborate ${TOP_MODULE} -parameters "X_EXT=${X_EXT},COREV_PULP=${COREV_PULP},FPU=${FPU}"
+    # elaborate names the design <top>_<params>; restore the plain module name
+    rename_design [current_design_name] ${TOP_MODULE}
+    current_design ${TOP_MODULE}
+    link
 
-check_design > ${REPORT_DIR}/check_design_elaborate.rpt
-write -f ddc -hierarchy -output ${REPORT_DIR}/precompiled.ddc
+    check_design > ${REPORT_DIR}/check_design_elaborate.rpt
+    write -f ddc -hierarchy -output ${REPORT_DIR}/precompiled.ddc
+}
 
 if {$ELAB_ONLY} {
     report_reference -hierarchy > ${REPORT_DIR}/reference_elab.rpt
@@ -115,7 +128,7 @@ set BLOCKS {cpu_subsystem_i \
             memory_subsystem_i \
             ao_peripheral_subsystem_i \
             peripheral_subsystem_i}
-if {$DIAG_MODE} {
+if {$DIAG_MODE && [env_or PATH_PROFILE 1]} {
     source ${SCRIPT_DIR}/per_block_path_profile.tcl
 }
 
@@ -127,6 +140,10 @@ report_clock_gating                       > ${REPORT_DIR}/clock_gating.rpt
 report_power      -hier                   > ${REPORT_DIR}/power.rpt
 report_qor                                > ${REPORT_DIR}/qor.rpt
 report_reference  -hierarchy              > ${REPORT_DIR}/reference.rpt
+if {[catch {source ${SCRIPT_DIR}/metrics_dc.tcl} err]} {
+    puts "=== WARNING: metrics_dc.tcl failed: $err ==="
+    catch {close $mf}
+}
 
 # ------------------------------------------------------------------- netlist
 write -f ddc -hierarchy -output ${REPORT_DIR}/compiled.ddc
@@ -138,6 +155,7 @@ write      -format verilog -hier -o ${REPORT_DIR}/netlist.v
 write_sdc  -version 1.7 ${REPORT_DIR}/netlist.sdc
 
 # --------------------------------------------------- archive (outside build/)
+if {[env_or ARCHIVE 1]} {
 set report_date [sh date +%Y_%m_%d_%H-%M]
 set ARCHIVE_ROOT ${SCRIPT_DIR}/../reports
 
@@ -154,6 +172,7 @@ set LAST_REPORT_DIR ${ARCHIVE_ROOT}/last_output
 sh rm -rf ${LAST_REPORT_DIR}
 file mkdir ${LAST_REPORT_DIR}
 sh cp -R ${REPORT_DIR} ${LAST_REPORT_DIR}
+}
 
 puts "=== synthesis done: [get_attribute [get_timing_paths -max_paths 1] slack] ns worst slack ==="
 

@@ -73,5 +73,6 @@ flow/OpenROAD-flow-scripts
 private/
 
 hw/asic/vicuna-sv2v/vicuna_sv2v.sh
-fpga_results/
+synth_reports/
 hw/asic/vicuna-sv2v/
+scripts/synthesis/reports/

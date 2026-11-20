@@ -11,7 +11,7 @@ module vproc_vregunpack
         parameter int unsigned                        MAX_VADDR_W        = 5,    // max addr width
         parameter int unsigned                        VPORT_CNT          = 1,    // port count
         parameter int unsigned                        VPORT_W[VPORT_CNT] = '{0}, // port widths
-        parameter int unsigned                        VADDR_W[VPORT_CNT] = '{5}, // address widths
+        parameter logic [VPORT_CNT-1:0][31:0]         VADDR_W = {VPORT_CNT{32'd5}}, // address widths (packed for DC)
         parameter bit [VPORT_CNT-1:0]                 VPORT_BUFFER       = '0,   // buffer port
         parameter int unsigned                        VPORT_V0_W         = 128,  // width of v0 port
 
