@@ -46,13 +46,13 @@ int main(void)
     // {
     //     printf("Beginning tests...\n");
     // }
-    //printf("Beginning tests...\n");                   // RICK
+    //printf("Beginning tests...\n");                   
 #ifdef SE_RAND_NRF5
     se_randomness_init();  // required for nrf
 #endif
 
 #ifdef SE_USE_MALLOC
-    const size_t n =  1024, nprimes = 1;          // FUNZIONAAAAAAA sym
+    const size_t n =  1024, nprimes = 1;          // sym
     //const size_t n =  2048, nprimes = 1;        // FAMOSO PROBLEMA NATIVO (dicembre) DI SEAL PER N 2048
     //const size_t n = 4096, nprimes = 3;
     // const size_t n =  8192, nprimes = 6;
@@ -104,7 +104,7 @@ int main(void)
     //// test_network_basic();
     //// test_network();
 
-    //printf("...done with all tests. All tests passed.\n");        // RICK
+    //printf("...done with all tests. All tests passed.\n");
     printf("Y\n");
 
     exit(0);

@@ -77,7 +77,9 @@ SIMULATOR ?= verilator
 
 # SIM_ARGS: Additional simulation arguments for run-app-verilator based on input parameters:
 # - MAX_SIM_TIME: Maximum simulation time in clock cycles (unlimited if not provided)
+# - TRACE: Set to 1 to dump waveforms (waveform.vcd); disabled by default for speed
 SIM_ARGS += $(if $(MAX_SIM_TIME),+max_sim_time=$(MAX_SIM_TIME))
+SIM_ARGS += $(if $(filter 1,$(TRACE)),+trace)
 
 # Timeout for simulation, default 120
 TIMEOUT ?= 120
