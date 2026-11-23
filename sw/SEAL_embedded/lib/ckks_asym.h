@@ -109,9 +109,6 @@ Size req: 'ntt_roots' should have space for NTT roots according to NTT option ch
 void ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
                               const int8_t *e1, ZZ *ntt_roots, ZZ *ntt_u_e1_pte, ZZ *ntt_u_save,
                               ZZ *ntt_e1_save, ZZ *pk_c0, ZZ *pk_c1);
-void vicuna_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
-                              const int8_t *e1, ZZ *ntt_roots, ZZ *ntt_u_e1_pte, ZZ *ntt_u_save,
-                              ZZ *ntt_e1_save, ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp, size_t vector_length, const uint32_t *omegaTableShoup);
 /**
 Updates parameters to next prime in modulus switching chain for asymmetric CKKS encryption. Also
 reduces ternary polynomial to next prime modulus if used in expanded form (compressed form u will be

@@ -217,7 +217,6 @@ void sample_small_poly_ternary_prng_k(size_t k, PolySizeType n, SE_PRNG *prng, Z
 
 void sample_small_poly_ternary_prng_96(PolySizeType n, SE_PRNG *prng, ZZ *poly)
 {
-    printf("Entrato in sample_small_poly_ternary_prng_96\n");
     se_assert(96 <= n);
     se_assert(prng && poly);
     uint8_t max_multiple = (uint8_t)(0xFE);

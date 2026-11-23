@@ -110,9 +110,6 @@ ep_small to the compessed form of the error.
 void ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
                              const int8_t *ep_small, SE_PRNG *shareable_prng, ZZ *s_small,
                              ZZ *ntt_pte, ZZ *ntt_roots, ZZ *c0_s, ZZ *c1, ZZ *s_save, ZZ *c1_save);
-void vicuna_ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
-                             const int8_t *ep_small, SE_PRNG *shareable_prng, ZZ *s_small,
-                             ZZ *ntt_pte, ZZ *ntt_roots, ZZ *c0_s, ZZ *c1, ZZ *s_save, ZZ *c1_save, ZZ *tmp, ZZ *tmp2, ZZ *tmp_pte, ZZ *tmp_pte_scalar, size_t vector_length, const uint32_t *omegaTableShoup);
 /**
 Updates parameters to next prime in modulus switching chain for symmetric CKKS encryption. Also
 converts secret key polynomial to next prime modulus if used in expanded form (compressed form s
@@ -123,7 +120,3 @@ will be reduced later).
 @returns              1 on success, 0 on failure (reached end of modulus chain)
 */
 bool ckks_next_prime_sym(Parms *parms, ZZ *s);
-
-
-// RICK:
-void generate_omegaTable_shoup_u32(const uint32_t *omegaTable, uint32_t *omegaTableShoup, size_t n, const Parms *parms);

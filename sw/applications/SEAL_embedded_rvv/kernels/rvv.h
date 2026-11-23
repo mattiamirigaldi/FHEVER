@@ -1,0 +1,120 @@
+/**
+ * @file rvv.h
+ * @brief RVV (RISC-V Vector) implementations of the SEAL-Embedded encryption
+ *        primitives, for the Vicuna coprocessor.
+ *
+ * Each function is a drop-in replacement of the SEAL-Embedded scalar function
+ * named in its comment and produces bit-identical results.
+ *
+ * All kernels are VLEN-agnostic: they loop on the vector length returned by
+ * vsetvli, so the same binary runs on any VLEN (LOW / MEDIUM / HIGH). They
+ * only use SEW=32 and the subset of RVV supported by Zve32x.
+ *
+ * Inline assembly is used instead of intrinsics so that the exact instruction
+ * sequence is fixed regardless of compiler version.
+ */
+#ifndef RVV_H
+#define RVV_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "defines.h"
+#include "modulus.h"
+#include "parameters.h"
+#include "rng.h"
+
+/* ---------------------------------------------------------------------------
+ * Register grouping (LMUL)
+ * ---------------------------------------------------------------------------
+ * Larger LMUL processes more elements per instruction, which amortises the
+ * scalar loop overhead and the per-instruction offload cost of the X-IF
+ * interface. The kernels use vector register groups v4, v8, ..., v28 (and v0
+ * for masks), so LMUL can be 1, 2 or 4.
+ */
+#ifndef RVV_LMUL
+#define RVV_LMUL 4
+#endif
+#if !(RVV_LMUL == 1 || RVV_LMUL == 2 || RVV_LMUL == 4)
+#error "RVV_LMUL must be 1, 2 or 4"
+#endif
+
+#define RVV_STR2(x) #x
+#define RVV_STR(x)  RVV_STR2(x)
+
+/* vtype string for 32-bit elements with the configured LMUL, e.g. "e32, m4" */
+#define RVV_E32 "e32, m" RVV_STR(RVV_LMUL)
+
+/* Largest VLEN the kernels support (static twiddle buffer in rvv_ntt.c). */
+#define RVV_MAX_VLEN  4096
+#define RVV_MAX_VLMAX (RVV_MAX_VLEN / 32 * RVV_LMUL)
+
+/* All vector registers, for asm clobber lists. */
+#define RVV_CLOBBER_ALL                                                                        \
+    "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", \
+        "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",  \
+        "v26", "v27", "v28", "v29", "v30", "v31"
+
+/* Number of 32-bit elements in one vector register (LMUL=1), i.e. VLEN/32. */
+static inline size_t rvv_vlmax_e32m1(void)
+{
+    size_t vl;
+    __asm__ volatile("vsetvli %0, zero, e32, m1" : "=r"(vl));
+    return vl;
+}
+
+/* Number of 32-bit elements processed per instruction with RVV_LMUL. */
+static inline size_t rvv_vlmax(void)
+{
+    size_t vl;
+    __asm__ volatile("vsetvli %0, zero, " RVV_E32 : "=r"(vl));
+    return vl;
+}
+
+/* ---------------------------------------------------------------------------
+ * Element-wise polynomial arithmetic modulo q (all inputs in [0, q))
+ * ------------------------------------------------------------------------- */
+
+/* p1 = p1 + p2 mod q.           Replaces poly_add_mod_inpl() (polymodarith.h) */
+void rvv_poly_add_mod_inpl(ZZ *p1, const ZZ *p2, size_t n, const Modulus *mod);
+
+/* p1 = -p1 mod q.               Replaces poly_neg_mod_inpl() (polymodarith.h) */
+void rvv_poly_neg_mod_inpl(ZZ *p1, size_t n, const Modulus *mod);
+
+/* a = a * b mod q (Barrett).    Replaces poly_mult_mod_ntt_form_inpl() (ntt.h) */
+void rvv_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t n, const Modulus *mod);
+
+/* ---------------------------------------------------------------------------
+ * NTT
+ * ------------------------------------------------------------------------- */
+
+/* shoup[i] = floor(roots[i] * 2^32 / q), for i in [0, n). Needed by rvv_ntt_inpl.
+   Computed with Barrett (no division). */
+void rvv_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mod);
+
+/* In-place negacyclic forward NTT. Same input, output and output order as
+   ntt_inpl() (ntt.h) with SE_NTT_ONE_SHOT or SE_NTT_REG.
+   ntt_roots: roots from ntt_roots_initialize(); ntt_shoup: from rvv_ntt_shoup_table();
+   tmp: scratch buffer of n elements. */
+void rvv_ntt_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *vec,
+                  ZZ *tmp);
+
+/* ---------------------------------------------------------------------------
+ * Full encryption (for one prime of the modulus chain)
+ * ------------------------------------------------------------------------- */
+
+/* Replaces ckks_encode_encrypt_sym() (ckks_sym.h), without the testing-only
+   arguments (ep_small, s_save, c1_save).
+   Extra buffers: ntt_shoup (n elements), tmp (n elements). */
+void rvv_ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
+                                 SE_PRNG *shareable_prng, ZZ *s_small, ZZ *ntt_pte,
+                                 ZZ *ntt_roots, ZZ *ntt_shoup, ZZ *c0_s, ZZ *c1, ZZ *tmp);
+
+/* Replaces ckks_encode_encrypt_asym() (ckks_asym.h), without the testing-only
+   arguments (ntt_u_save, ntt_e1_save).
+   Extra buffers: ntt_shoup (n elements), tmp (n elements). */
+void rvv_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
+                                  const int8_t *e1, ZZ *ntt_roots, ZZ *ntt_shoup,
+                                  ZZ *ntt_u_e1_pte, ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp);
+
+#endif /* RVV_H */

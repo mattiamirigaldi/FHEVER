@@ -182,19 +182,16 @@ void ckks_asym_init(const Parms *parms, uint8_t *seed, SE_PRNG *prng, int64_t *c
     // -- Note that this prng's seed value should not be shared.
     // printf("About to randomize reset\n");
     prng_randomize_reset(prng, seed);
-    printf("Dopo di prng randomize rset\n");       
     
     
     // -- Sample ternary polynomial u
     // printf("About to sample small poly ternary\n");
     if (parms->small_u) { 
         sample_small_poly_ternary_prng_96(n, prng, u);
-        printf("Dopo di sample small poly ternary prng 96\n");        
     }
     else
     {
         sample_poly_ternary(parms, prng, u);
-        printf("Dopo di smaple poly ternary\n");       
     }
     // print_poly_ternary("u", u, n, parms->small_u);
     // printf("Back from sample small poly ternary\n");
@@ -204,9 +201,7 @@ void ckks_asym_init(const Parms *parms, uint8_t *seed, SE_PRNG *prng, int64_t *c
     memset(e1, 0, n * sizeof(int8_t));
 #else
     sample_add_poly_cbd_generic_inpl_prng_16(conj_vals_int, n, prng);  // now stores [pt+e0]
-    printf("Dopo di sample add poly inpl\n");       
     sample_poly_cbd_generic_prng_16(n, prng, e1);                      // now stores [e1]
-    printf("Dopo di sample add poly inpl e1\n");       
 #endif
 }
 
@@ -290,100 +285,6 @@ void ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, 
     ntt_inpl(parms, ntt_roots, ntt_u_e1_pte);
     // print_poly("ntt(m+e0)", ntt_u_e1_pte, n);
     poly_add_mod_inpl(pk_c0, ntt_u_e1_pte, n, mod);
-    // print_poly("c0 = pk0*u + m + e0 (ntt)", pk_c0, n);
-}
-
-
-void vicuna_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
-                              const int8_t *e1, ZZ *ntt_roots, ZZ *ntt_u_e1_pte, ZZ *ntt_u_save,
-                              ZZ *ntt_e1_save, ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp, size_t vector_length, const uint32_t *omegaTableShoup)
-{
-    se_assert(parms);
-#ifdef SE_DISABLE_TESTING_CAPABILITY
-    SE_UNUSED(ntt_u_save);
-    SE_UNUSED(ntt_e1_save);
-#endif
-
-    // ===============================================================================
-    //   Generate ciphertext: (c[1], c[0]) = ([pk1*u + e1]_Rq, [pk0*u + (m + e0)]_Rq)
-    // ===============================================================================
-    size_t n     = parms->coeff_count;
-    Modulus *mod = parms->curr_modulus;
-
-    // -------------------------
-    //      Load pk1, pk0
-    // -------------------------
-    /*if (parms->pk_from_file)                          // NOTE: xheep does not support file I/O
-    {
-        load_pki(1, parms, pk_c1);
-        load_pki(0, parms, pk_c0);
-    }   */
-
-    // -------------------------
-    //  [pk1*u]_Rq, [pk0*u]_Rq
-    // -------------------------
-    // -- If u is in small form, expand so we can calculate ntt(u)
-    // print_poly_ternary_full("u", u, n, 1);
-    if (parms->small_u) expand_poly_ternary(u, parms, ntt_u_e1_pte);
-    // print_poly_full("u reduced", ntt_u_e1_pte, n);
-
-    // -- Initialize ntt roots
-    ntt_roots_initialize(parms, ntt_roots);
-
-    // -- Calculate ntt(u). If requested, save ntt(u) for testing later
-    //ntt_inpl(parms, ntt_roots, ntt_u_e1_pte);                                 // RICK
-    memcpy(tmp, ntt_u_e1_pte, n*sizeof(ZZ));
-    vicuna_ntt_korn_lambiotte_shoup(tmp, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
-    // print_poly("ntt(u) (inside)", ntt_u_e1_pte, n);
-
-#ifndef SE_DISABLE_TESTING_CAPABILITY
-    // if (ntt_u_save) printf("ntt u save is not null\n");
-    // else            printf("ntt u save is null\n");
-    if (ntt_u_save) memcpy(ntt_u_save, ntt_u_e1_pte, n * sizeof(ZZ));
-        // if (ntt_u_save) print_poly("ntt(u) (inside, ntt_u_save)", ntt_u_save, n);
-#endif
-
-    // -- Calculate [ntt(pk1) . ntt(u)]_Rq. Store result in pk_c1
-    //poly_mult_mod_ntt_form_inpl(pk_c1, ntt_u_e1_pte, n, mod);                 // RICK
-    vicuna_mul_mod(pk_c1, ntt_u_e1_pte, pk_c1, *mod, n);
-    // print_poly("pk1*u (ntt)", pk_c1, n);
-
-    // -- Calculate [ntt(pk0) . ntt(u)]_Rq. Store result in pk_c0
-    //poly_mult_mod_ntt_form_inpl(pk_c0, ntt_u_e1_pte, n, mod);                 // RICK
-    vicuna_mul_mod(pk_c0, ntt_u_e1_pte, pk_c0, *mod, n);
-    // print_poly("pk0*u (ntt)", pk_c0, n);
-
-    // -------------------------
-    //      [pk1*u + e1]_Rq
-    // -------------------------
-    reduce_set_e_small(parms, e1, ntt_u_e1_pte);
-    // print_poly("e1 reduced", ntt_u_e1_pte, n);
-    //ntt_inpl(parms, ntt_roots, ntt_u_e1_pte);                                 // RICK
-    memcpy(tmp, ntt_u_e1_pte, n*sizeof(ZZ));
-    vicuna_ntt_korn_lambiotte_shoup(tmp, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
-
-#ifndef SE_DISABLE_TESTING_CAPABILITY
-    if (ntt_e1_save) memcpy(ntt_e1_save, ntt_u_e1_pte, n * sizeof(ntt_u_e1_pte[0]));
-#endif
-
-    // print_poly("ntt(e1)", ntt_u_e1_pte, n);
-    //poly_add_mod_inpl(pk_c1, ntt_u_e1_pte, n, mod);                       // RICK
-    vicuna_add_mod(pk_c1, pk_c1, ntt_u_e1_pte, mod->value, n);
-    // print_poly("c1 = pk1*u + e1 (ntt)", pk_c1, n);
-
-    // -----------------------------
-    //      [pk0*u + m + e0]_Rq
-    // -----------------------------
-    // -- We no longer need ntt_u, but we do need ntt((m + e0) = conj_vals_in)
-    // print_poly_int64("conj_vals_int      ", conj_vals_int, n);
-    reduce_set_pte(parms, conj_vals_int, ntt_u_e1_pte);
-    // print_poly("m+e0 reduced", ntt_u_e1_pte, n);
-    //ntt_inpl(parms, ntt_roots, ntt_u_e1_pte);                              // RICK
-    memcpy(tmp, ntt_u_e1_pte, n*sizeof(ZZ));
-    vicuna_ntt_korn_lambiotte_shoup(tmp, ntt_u_e1_pte, tmp, n, vector_length, ntt_roots, omegaTableShoup, parms);
-    // print_poly("ntt(m+e0)", ntt_u_e1_pte, n);
-    //poly_add_mod_inpl(pk_c0, ntt_u_e1_pte, n, mod);                        // RICK
-    vicuna_add_mod(pk_c0, pk_c0, ntt_u_e1_pte, mod->value, n);
     // print_poly("c0 = pk0*u + m + e0 (ntt)", pk_c0, n);
 }
 
