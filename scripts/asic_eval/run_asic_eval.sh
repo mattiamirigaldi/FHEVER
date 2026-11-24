@@ -71,19 +71,19 @@ DC_FLOW_FILES=(dc_script.tcl set_libs.tcl set_constraints.tcl metrics_dc.tcl per
 #   ASYNC_RESET=1        asynchronous rst_ni, like the rest of X-HEEP
 VASIC="VREG_TYPE=VREG_ASIC MUL_TYPE=MUL_GENERIC ASYNC_RESET=1"
 declare -A VPARAMS=(
-  [LOW]="VPROC_CONFIG=compact VREG_W=64 VPORT_POLICY=some TARGET_TECH=asic $VASIC"
+  [LOW]="VPROC_CONFIG=compact VREG_W=128 VPORT_POLICY=some TARGET_TECH=asic $VASIC"
   [MEDIUM]="VPROC_CONFIG=dual VREG_W=512 VPORT_POLICY=few TARGET_TECH=asic $VASIC"
-  [HIGH]="VPROC_CONFIG=triple VREG_W=4096 VMEM_W=32 VPORT_POLICY=some TARGET_TECH=asic $VASIC"
+  [HIGH]="VPROC_CONFIG=triple VREG_W=2048 VMEM_W=32 VPORT_POLICY=some TARGET_TECH=asic $VASIC"
 )
 declare -A EXP_PIPES=([LOW]=1 [MEDIUM]=2 [HIGH]=3)
 declare -A DESC=(
-  [LOW]="Vicuna LOW: compact preset (1 pipeline), VLEN=64, VREG_ASIC, async reset, CV32E40X host with X-IF"
+  [LOW]="Vicuna LOW: compact preset (1 pipeline, 32-bit), VLEN=128, VREG_ASIC, async reset, CV32E40X host with X-IF"
   [MEDIUM]="Vicuna MEDIUM: dual preset (2 pipelines), VLEN=512, VPORT_POLICY=few, VREG_ASIC, async reset, CV32E40X host with X-IF"
-  [HIGH]="Vicuna HIGH: triple preset (3 pipelines), VLEN=4096, VMEM_W=32, VREG_ASIC, async reset, CV32E40X host with X-IF"
+  [HIGH]="Vicuna HIGH: triple preset (3 pipelines), VLEN=2048, VPORT_POLICY=some (1024-bit ALU and MUL pipelines), VMEM_W=32, VREG_ASIC, async reset, CV32E40X host with X-IF"
   [CVE2V]="Baseline: CVE2 with vector extension (RV32VX=1, VLEN=${CVE2V_VLEN}), no Vicuna"
 )
 declare -A NOTE=(
-  [HIGH]="VMEM_W=32 instead of the requested 512 (XIF_MEM_W fixed to 32)"
+  [HIGH]="VMEM_W=32: the X-IF memory interface (XIF_MEM_W) is fixed to 32 bits"
   [CVE2V]="commit ${CVE2V_REV:0:7} (tmp-vectorized-seal) + TSMC65 DC flow copied from the main tree"
 )
 

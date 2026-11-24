@@ -44,19 +44,19 @@ KEEP_DCP="${KEEP_DCP:-1}"
 # vproc_config.sv with the Makefile defaults).
 # HIGH: VMEM_W=32 instead of 512 (XIF_MEM_W is fixed to 32 -> $fatal otherwise).
 declare -A VPARAMS=(
-  [LOW]="VPROC_CONFIG=compact VREG_W=64 VPORT_POLICY=some TARGET_TECH=fpga"
+  [LOW]="VPROC_CONFIG=compact VREG_W=128 VPORT_POLICY=some TARGET_TECH=fpga"
   [MEDIUM]="VPROC_CONFIG=dual VREG_W=512 VPORT_POLICY=few TARGET_TECH=fpga"
-  [HIGH]="VPROC_CONFIG=triple VREG_W=4096 VMEM_W=32 VPORT_POLICY=some TARGET_TECH=fpga"
+  [HIGH]="VPROC_CONFIG=triple VREG_W=2048 VMEM_W=32 VPORT_POLICY=some TARGET_TECH=fpga"
 )
 declare -A EXP_PIPES=([LOW]=1 [MEDIUM]=2 [HIGH]=3)
 declare -A DESC=(
-  [LOW]="Vicuna LOW: compact preset (1 pipeline), VLEN=64, CV32E40X host with X-IF"
+  [LOW]="Vicuna LOW: compact preset (1 pipeline, 32-bit), VLEN=128, CV32E40X host with X-IF"
   [MEDIUM]="Vicuna MEDIUM: dual preset (2 pipelines), VLEN=512, VPORT_POLICY=few, CV32E40X host with X-IF"
-  [HIGH]="Vicuna HIGH: triple preset (3 pipelines), VLEN=4096, VMEM_W=32, CV32E40X host with X-IF"
+  [HIGH]="Vicuna HIGH: triple preset (3 pipelines), VLEN=2048, VPORT_POLICY=some (1024-bit ALU and MUL pipelines), VMEM_W=32, CV32E40X host with X-IF"
   [CVE2V]="Baseline: CVE2 with vector extension (cve2_xif_wrapper, RV32VX=1, VLEN=${CVE2V_VLEN}), no Vicuna"
 )
 declare -A NOTE=(
-  [HIGH]="VMEM_W=32 instead of the requested 512 (XIF_MEM_W fixed to 32)"
+  [HIGH]="VMEM_W=32: the X-IF memory interface (XIF_MEM_W) is fixed to 32 bits"
   [CVE2V]="commit ${CVE2V_REV:0:7} (tmp-vectorized-seal)"
 )
 
