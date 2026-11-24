@@ -38,8 +38,10 @@ This folder is the prototype of a vectorized SEAL-Embedded library: the `kernels
 | `kernel` | `ntt_shoup_table` | 64-bit division per twiddle | `rvv_ntt_shoup_table` |
 | `kernel` | `ntt` | `ntt_inpl` | `rvv_ntt_inpl` |
 | `sym_total` | encryption, all primes | `ckks_encode_encrypt_sym` (library) | `rvv_ckks_encode_encrypt_sym` |
+| `sym_total` | `encrypt_sym_excl_sampling`: the same without sampling `a` | | |
 | `sym_step` | each step of the above | same flow, scalar calls | same flow, RVV calls |
 | `asym_total`, `asym_step` | same for public-key encryption | `ckks_encode_encrypt_asym` | `rvv_ckks_encode_encrypt_asym` |
+| `setup` | `ntt_shoup_table`, once per prime, not in the totals | – | `rvv_ntt_shoup_table` |
 | `encode` | `ckks_encode_base` | scalar only | – |
 
 
@@ -85,13 +87,20 @@ python3 scripts/bench_to_md.py results/LOW.log results/MEDIUM.log results/HIGH.l
         --update README.md
 ```
 
+## All configurations in simulation
+
+`scripts/seal_benchmark/run_seal_benchmark.sh` builds a Verilator model of each configuration below and runs the kernels, symmetric and asymmetric benchmarks as parallel simulations. 
+It writes the results table to `seal_bench_results/<timestamp>/REPORT.md`.
+
 ## Tested Vicuna configurations
 
 | Name | `VREG_W` (VLEN) | Multiplier width | `VPROC_CONFIG` | `VPORT_POLICY` |
 |---|---|---|---|---|
 | LOW | 128 | 32 | `compact` | `some` |
 | MEDIUM | 512 | 128 | `dual` | `few` |
-| HIGH | 2048 | 1024 | `triple` | `many` |
+| HIGH | 2048 | 1024 | `triple` | `some` |
+
+The multiplier width follows from the other settings (Vicuna `config.mk`): 32 bit for `compact`; for `dual`/`triple` it is `VREG_W`/4 with `few`, `VREG_W`/2 with `some`, `VREG_W` with `many`. In `triple` the ALU pipeline has the same width as the multiplier with `many`, `VREG_W`/2 otherwise; in `dual` the ALU shares the 32-bit load/store pipeline.
 
 In all three configurations Vicuna's memory interface is 32 bits wide (`XIF_MEM_W = 32`) since limited by XIF interface.
 Vector loads and stores therefore move one 32-bit element per cycle regardless of VLEN, which limits the speedup of memory-bound kernels (`poly_add_mod`, `poly_neg_mod`) and makes wider configurations help mostly the multiply-heavy ones (NTT, `poly_mul_mod`).
@@ -100,13 +109,11 @@ Vector loads and stores therefore move one 32-bit element per cycle regardless o
 
 - **Counters.** `mcycle` and `minstret` (64-bit). The cost of reading them is measured at start-up and subtracted. `instret` counts instructions retired by the CV32E40X.
 - **Repetitions.** Every measurement in the `kernel` and `*_total` rows is  repeated `BENCH_REPS` times and the minimum is reported. X-HEEP has no  caches, so the spread (printed in the `RES` lines) should be a few cycles.  The `*_step` rows are single runs, summed over the primes.
-- **Same inputs.** Kernels use the same pseudo-random inputs (fixed seed) the smae public key before every run.
+- **Same inputs.**  Kernels use the same pseudo-random inputs (fixed seed) the same public key before every run.
 - **Correctness.** Every RVV output is compared element by element with the scalar output. 
-- **Fair scalar baseline.** The whole app is built with  `-march=rv32imczve32x_zicsr -O2`.  (no auto-vectorization of the
-  library). The benchmark harness is compiled with `-Os` to fit the 64 KB code  memory, so the scalar `static inline` library functions are called through the `-O2` wrappers in `scalar_ref.c`.
-- **Shoup table.** The RVV NTT uses Shoup multiplication, which needs one precomputed value per twiddle factor. The library computes the NTT roots on
-  the fly (`SE_NTT_ONE_SHOT`), so the RVV functions compute this table on the
-  fly too (`ntt_shoup_table` step), and its cost is included in the RVV totals.
+- **Fair scalar baseline.** Everything that is timed, scalar and RVV, is compiled with `-O2`, and the binary contains vector instructions only in the `rvv_*` functions (the compiler does not auto-vectorize the library). Only the benchmark's own bookkeeping code is compiled with `-Os`, to fit the 64 KB code memory. `scalar_ref.c` exists for this reason: some library functions (`poly_add_mod_inpl`, ...) are `static inline` in headers and would otherwise be compiled with `-Os` inside the benchmark files.
+- **Shoup table.** The RVV NTT uses Shoup multiplication, which needs one precomputed value per twiddle factor. Like a constant table, it is computed once per prime (`rvv_ntt_shoup_table`) and passed to the RVV functions. Its cost is reported separately (`setup` row) and is not part of the encryption totals or speedups.
+- **Sampling of `a`.** Symmetric encryption samples a fresh uniform polynomial `a` with SHAKE-256 (scalar code, in both versions). It must be fresh for every encryption, otherwise two ciphertexts under the same key leak the difference of their messages, so it stays in the `ckks_encode_encrypt_sym` total. `encrypt_sym_excl_sampling` shows the same total without it, i.e. the part the vector unit can accelerate.
 
 ## Results
 

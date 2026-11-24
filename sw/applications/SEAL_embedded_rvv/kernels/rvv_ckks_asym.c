@@ -16,7 +16,7 @@
 #endif
 
 void rvv_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
-                                  const int8_t *e1, ZZ *ntt_roots, ZZ *ntt_shoup,
+                                  const int8_t *e1, ZZ *ntt_roots, const ZZ *ntt_shoup,
                                   ZZ *ntt_u_e1_pte, ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp)
 {
     se_assert(parms);
@@ -25,8 +25,7 @@ void rvv_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_i
 
     /* ntt(u) */
     if (parms->small_u) expand_poly_ternary(u, parms, ntt_u_e1_pte);
-    ntt_roots_initialize(parms, ntt_roots);
-    rvv_ntt_shoup_table(ntt_roots, ntt_shoup, n, mod);          /* RVV-only extra step */
+    ntt_roots_initialize(parms, ntt_roots);                    
     rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, ntt_u_e1_pte, tmp);
 
     /* pk_c1 = pk1 * u,  pk_c0 = pk0 * u */

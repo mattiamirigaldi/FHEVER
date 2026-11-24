@@ -36,7 +36,6 @@ enum
     S_SAMPLE_A,
     S_EXPAND_S,
     S_ROOTS,
-    S_SHOUP,
     S_NTT_S,
     S_MUL,
     S_NEG,
@@ -47,20 +46,20 @@ enum
 };
 
 static const char *const s_names[S_NSTEPS] = {
-    "sample_poly_uniform", "expand_poly_ternary", "ntt_roots_initialize", "ntt_shoup_table",
-    "ntt(s)",              "poly_mul_mod(a*s)",   "poly_neg_mod",         "reduce_set_pte",
-    "ntt(m+e)",            "poly_add_mod",
+    "sample_poly_uniform", "expand_poly_ternary", "ntt_roots_initialize", "ntt(s)",
+    "poly_mul_mod(a*s)",   "poly_neg_mod",        "reduce_set_pte",       "ntt(m+e)",
+    "poly_add_mod",
 };
 
 /* Steps that run on the vector unit in the RVV version. */
 static const bool s_vec[S_NSTEPS] = {
-    false, false, false, false, true, true, true, false, true, true,
+    false, false, false, true, true, true, false, true, true,
 };
 
 /* ckks_encode_encrypt_sym() step by step. use_rvv selects the implementation
    of the vectorized steps; everything else is identical. */
 static void sym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_vals_int,
-                      SE_PRNG *prng, ZZ *s, ZZ *ntt_pte, ZZ *ntt_roots, ZZ *ntt_shoup, ZZ *c0,
+                      SE_PRNG *prng, ZZ *s, ZZ *ntt_pte, ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *c0,
                       ZZ *c1, ZZ *tmp, bench_cnt_t *acc)
 {
     const size_t n     = parms->coeff_count;
@@ -71,7 +70,6 @@ static void sym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_vals
     BENCH_STEP(acc, S_ROOTS, ntt_roots_initialize(parms, ntt_roots));
     if (use_rvv)
     {
-        BENCH_STEP(acc, S_SHOUP, rvv_ntt_shoup_table(ntt_roots, ntt_shoup, n, mod));
         BENCH_STEP(acc, S_NTT_S, rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, c0, tmp));
         BENCH_STEP(acc, S_MUL, rvv_poly_mul_mod_inpl(c0, c1, n, mod));
         BENCH_STEP(acc, S_NEG, rvv_poly_neg_mod_inpl(c0, n, mod));
@@ -158,7 +156,7 @@ void bench_e2e_sym(size_t n, size_t nprimes)
 
     ckks_sym_init(&parms, NULL, NULL, &shareable_prng, &prng, conj_vals_int);
 
-    bench_meas_t tot_lib = {{0, 0}, 0}, tot_rvv = {{0, 0}, 0};
+    bench_meas_t tot_lib = {{0, 0}, 0}, tot_rvv = {{0, 0}, 0}, setup = {{0, 0}, 0};
     bench_cnt_t st_s[S_NSTEPS], st_r[S_NSTEPS];
     memset(st_s, 0, sizeof(st_s));
     memset(st_r, 0, sizeof(st_r));
@@ -168,6 +166,15 @@ void bench_e2e_sym(size_t n, size_t nprimes)
     for (size_t i = 0; i < parms.nprimes; i++)
     {
         printf("prime %u: q = %u\n", (unsigned)i, (unsigned)parms.curr_modulus->value);
+        /* One-time setup of the RVV NTT for this prime: the Shoup table of the
+           roots. Like a constant table, it is not part of the encryption; its
+           cost is reported separately ("setup" row). */
+        ntt_roots_initialize(&parms, ntt_roots);
+        bench_cnt_t su0 = bench_now();
+        rvv_ntt_shoup_table(ntt_roots, shoup, n, parms.curr_modulus);
+        bench_cnt_t su1 = bench_now();
+        bench_cnt_add(&setup.min, bench_elapsed(su0, su1));
+
         const SE_PRNG snap = shareable_prng;
         bench_meas_t m;
 
@@ -199,8 +206,19 @@ void bench_e2e_sym(size_t n, size_t nprimes)
         se_assert(more || i + 1 == parms.nprimes);
     }
 
+    bench_report("setup", "ntt_shoup_table", n, NULL, &setup, BENCH_INFO);
     bench_report_steps("sym_step", s_names, s_vec, S_NSTEPS, n, st_s, st_r, ok);
     bench_report("sym_total", "ckks_encode_encrypt_sym", n, &tot_lib, &tot_rvv,
+                 ok ? BENCH_PASS : BENCH_FAIL);
+
+    /* Same totals without sampling 'a' (scalar SHAKE-256 in both versions, the
+       vector unit cannot speed it up): the cost of the arithmetic only. */
+    bench_meas_t nos_lib = tot_lib, nos_rvv = tot_rvv;
+    nos_lib.min.cycles -= st_s[S_SAMPLE_A].cycles;
+    nos_lib.min.instret -= st_s[S_SAMPLE_A].instret;
+    nos_rvv.min.cycles -= st_r[S_SAMPLE_A].cycles;
+    nos_rvv.min.instret -= st_r[S_SAMPLE_A].instret;
+    bench_report("sym_total", "encrypt_sym_excl_sampling", n, &nos_lib, &nos_rvv,
                  ok ? BENCH_PASS : BENCH_FAIL);
 
     delete_parameters(&parms);
@@ -209,5 +227,37 @@ out:
     free(tmp);
     free(shoup);
     free(c0_ref);
+    free(mempool);
+}
+
+void bench_encode(size_t n, size_t nprimes)
+{
+    printf("\n--- ckks_encode_base (n=%u) ---\n", (unsigned)n);
+    Parms parms;
+    parms.is_asymmetric = false;
+    parms.sample_s      = false;
+    parms.small_s       = true;
+    parms.small_u       = true;
+    parms.pk_from_file  = false;
+
+    ZZ *mempool = ckks_mempool_setup_sym(n);
+    if (!mempool)
+    {
+        bench_report("encode", "ckks_encode_base", n, NULL, NULL, BENCH_SKIP);
+        return;
+    }
+    SE_PTRS p;
+    ckks_set_ptrs_sym(n, mempool, &p);
+    ckks_setup(n, nprimes, p.index_map_ptr, &parms);
+
+    /* Always encode here, whatever BENCH_ENCODE says. */
+    for (size_t i = 0; i < n / 2; i++) p.values[i] = (flpt)((int)(i % 17) - 8) * (flpt)0.25;
+    bench_cnt_t t0 = bench_now();
+    bool ok = ckks_encode_base(&parms, p.values, n / 2, p.index_map_ptr, p.ifft_roots, p.conj_vals);
+    bench_cnt_t t1 = bench_now();
+    bench_meas_t m = {bench_elapsed(t0, t1), 0};
+    bench_report("encode", "ckks_encode_base", n, &m, NULL, ok ? BENCH_INFO : BENCH_FAIL);
+
+    delete_parameters(&parms);
     free(mempool);
 }

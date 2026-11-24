@@ -29,8 +29,16 @@
  * ---------------------------------------------------------------------------
  * Larger LMUL processes more elements per instruction, which amortises the
  * scalar loop overhead and the per-instruction offload cost of the X-IF
- * interface. The kernels use vector register groups v4, v8, ..., v28 (and v0
- * for masks), so LMUL can be 1, 2 or 4.
+ * interface. The kernels use vector register groups v4, v8, ..., v28, so LMUL
+ * can be 1, 2 or 4.
+ *
+ * No masked instructions: in Vicuna with VREG_W=128 (LOW configuration),
+ * masked operations (v0.t) give wrong results when LMUL > 1 (observed in RTL
+ * simulation; LMUL=1 and VREG_W=512 are correct). The kernels therefore use
+ * mask-free equivalents based on unsigned minimum, valid for q < 2^31:
+ *   x mod q, x < 2q      ->  min(x, x - q)
+ *   (u - t) mod q        ->  min(d, d + q),  d = u - t
+ *   carry of s = a + b   ->  min(a - min(s, a), 1)
  */
 #ifndef RVV_LMUL
 #define RVV_LMUL 4
@@ -105,16 +113,19 @@ void rvv_ntt_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, 
 
 /* Replaces ckks_encode_encrypt_sym() (ckks_sym.h), without the testing-only
    arguments (ep_small, s_save, c1_save).
-   Extra buffers: ntt_shoup (n elements), tmp (n elements). */
+   ntt_shoup: Shoup table of the current prime's NTT roots, precomputed once per
+   prime with rvv_ntt_shoup_table() (a one-time cost, like a constant table).
+   tmp: scratch buffer of n elements. */
 void rvv_ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
                                  SE_PRNG *shareable_prng, ZZ *s_small, ZZ *ntt_pte,
-                                 ZZ *ntt_roots, ZZ *ntt_shoup, ZZ *c0_s, ZZ *c1, ZZ *tmp);
+                                 ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *c0_s, ZZ *c1, ZZ *tmp);
 
 /* Replaces ckks_encode_encrypt_asym() (ckks_asym.h), without the testing-only
    arguments (ntt_u_save, ntt_e1_save).
-   Extra buffers: ntt_shoup (n elements), tmp (n elements). */
+   ntt_shoup: precomputed once per prime, see rvv_ckks_encode_encrypt_sym().
+   tmp: scratch buffer of n elements. */
 void rvv_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
-                                  const int8_t *e1, ZZ *ntt_roots, ZZ *ntt_shoup,
+                                  const int8_t *e1, ZZ *ntt_roots, const ZZ *ntt_shoup,
                                   ZZ *ntt_u_e1_pte, ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp);
 
 #endif /* RVV_H */

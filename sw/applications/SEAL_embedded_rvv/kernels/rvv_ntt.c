@@ -29,6 +29,10 @@
  * Shoup multiplication: with w' = floor(w * 2^32 / q) (see rvv_ntt_shoup_table)
  *   t = v*w - hi(v*w') * q   (mod 2^32)  lies in [0, 2q); one conditional
  *   subtraction makes it canonical. Requires q < 2^31.
+ *
+ * Conditional subtractions use no masks (see rvv.h): for x < 2q,
+ *   x mod q = min(x, x - q)   and   (u - t) mod q = min(d, d + q), d = u - t
+ * with unsigned min (vminu), because the "wrong" candidate wraps to >= 2^31.
  */
 #include <string.h>
 
@@ -43,9 +47,9 @@ void rvv_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mo
     /* shoup = floor(w * 2^32 / q) without a division:
      *   e = floor(w * const_ratio / 2^32) = hi(w*cr0) + w*cr1  (exact, fits in 32 bit)
      *   e is floor(w*2^32/q) or one less; r = w*2^32 - e*q = -(e*q) mod 2^32 tells
-     *   which: if r >= q, add one. */
+     *   which: if r >= q, add one. With r < 2q < 2^32 and q < 2^31, the top bit of
+     *   r - q is 1 exactly when r < q, so e += 1 - ((r - q) >> 31). */
     const uint32_t q   = mod->value;
-    const uint32_t qm1 = q - 1;
     const uint32_t cr0 = mod->const_ratio[0];
     const uint32_t cr1 = mod->const_ratio[1];
     size_t vl;
@@ -60,12 +64,14 @@ void rvv_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mo
             "vadd.vv   v8,  v8, v12\n"           /* e                         */
             "vmul.vx   v12, v8, %[q]\n"          /* e*q mod 2^32              */
             "vrsub.vx  v12, v12, zero\n"         /* r = -(e*q) mod 2^32       */
-            "vmsgtu.vx v0,  v12, %[qm1]\n"       /* r >= q ?                  */
-            "vadd.vi   v8,  v8, 1, v0.t\n"
+            "vsub.vx   v12, v12, %[q]\n"         /* r - q                     */
+            "vsrl.vi   v12, v12, 31\n"           /* 1 if r < q, else 0        */
+            "vrsub.vi  v12, v12, 1\n"            /* 1 if r >= q, else 0       */
+            "vadd.vv   v8,  v8, v12\n"
             "vse32.v   v8,  (%[s])\n"
             : [vl] "=&r"(vl)
-            : [n] "r"(n), [w] "r"(roots), [s] "r"(shoup), [q] "r"(q), [qm1] "r"(qm1),
-              [cr0] "r"(cr0), [cr1] "r"(cr1)
+            : [n] "r"(n), [w] "r"(roots), [s] "r"(shoup), [q] "r"(q), [cr0] "r"(cr0),
+              [cr1] "r"(cr1)
             : RVV_CLOBBER_ALL, "memory");
         roots += vl;
         shoup += vl;
@@ -98,7 +104,6 @@ void rvv_ntt_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, 
     const size_t n     = parms->coeff_count;
     const size_t half  = n >> 1;
     const uint32_t q   = parms->curr_modulus->value;
-    const uint32_t qm1 = q - 1;
     const size_t vlmax = rvv_vlmax();
     const uint32_t stride = 2 * sizeof(ZZ); /* interleaved output */
 
@@ -136,24 +141,24 @@ void rvv_ntt_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, 
                 "vmul.vv   v8,  v4, v8\n"            /* v8  = lo(v*w)                  */
                 "vmul.vx   v12, v12, %[q]\n"         /* v12 = lo(hi(v*w') * q)         */
                 "vsub.vv   v8,  v8, v12\n"           /* v8  = t in [0, 2q)             */
-                "vmsgtu.vx v0,  v8, %[qm1]\n"
-                "vsub.vx   v8,  v8, %[q], v0.t\n"    /* v8  = t mod q                  */
+                "vsub.vx   v12, v8, %[q]\n"
+                "vminu.vv  v8,  v8, v12\n"           /* v8  = t mod q                  */
                 /* y[2j] = u + t mod q */
                 "vle32.v   v16, (%[u])\n"            /* v16 = u                        */
                 "vadd.vv   v20, v16, v8\n"
-                "vmsgtu.vx v0,  v20, %[qm1]\n"
-                "vsub.vx   v20, v20, %[q], v0.t\n"
+                "vsub.vx   v24, v20, %[q]\n"
+                "vminu.vv  v20, v20, v24\n"
                 /* y[2j+1] = u - t mod q */
-                "vmsgtu.vv v0,  v8, v16\n"           /* t > u ?                        */
-                "vsub.vv   v24, v16, v8\n"
-                "vadd.vx   v24, v24, %[q], v0.t\n"
+                "vsub.vv   v24, v16, v8\n"           /* d = u - t                      */
+                "vadd.vx   v12, v24, %[q]\n"         /* d + q                          */
+                "vminu.vv  v24, v24, v12\n"
                 /* interleaved stores */
                 "vsse32.v  v20, (%[y0]), %[st]\n"
                 "vsse32.v  v24, (%[y1]), %[st]\n"
                 : [vl] "=&r"(vl)
                 : [rem] "r"(half - j0), [u] "r"(x + j0), [v] "r"(x + j0 + half), [w] "r"(w),
                   [ws] "r"(ws), [y0] "r"(y + 2 * j0), [y1] "r"(y + 2 * j0 + 1), [st] "r"(stride),
-                  [q] "r"(q), [qm1] "r"(qm1)
+                  [q] "r"(q)
                 : RVV_CLOBBER_ALL, "memory");
         }
 

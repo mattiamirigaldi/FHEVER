@@ -21,6 +21,10 @@ void bench_kernels(size_t n, size_t nprimes, uint32_t select);
 void bench_e2e_sym(size_t n, size_t nprimes);
 void bench_e2e_asym(size_t n, size_t nprimes);
 
+/* Times ckks_encode_base once (bench_e2e_sym.c). Encoding is scalar floating
+   point code, so it costs the same on every Vicuna configuration. */
+void bench_encode(size_t n, size_t nprimes);
+
 /* Integer plaintext for the end-to-end benchmarks: encodes a message with
    ckks_encode_base (BENCH_ENCODE=1, timed once, reported if `report`) or fills
    conj_vals_int with deterministic random values (BENCH_ENCODE=0). */

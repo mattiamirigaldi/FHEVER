@@ -22,6 +22,7 @@ int main(void)
     if (BENCH_SELECT & BENCH_SEL_KERNELS) bench_kernels(n, nprimes, BENCH_SELECT);
     if (BENCH_SELECT & BENCH_SEL_ENCRYPT_SYM) bench_e2e_sym(n, nprimes);
     if (BENCH_SELECT & BENCH_SEL_ENCRYPT_ASYM) bench_e2e_asym(n, nprimes);
+    if (BENCH_SELECT & BENCH_SEL_ENCODE) bench_encode(n, nprimes);
 
     return bench_summary() ? 1 : 0;
 }

@@ -19,6 +19,8 @@
 #define BENCH_SEL_NTT            (1u << 4)  /* kernel: negacyclic forward NTT     */
 #define BENCH_SEL_ENCRYPT_SYM    (1u << 5)  /* full ckks_encode_encrypt_sym       */
 #define BENCH_SEL_ENCRYPT_ASYM   (1u << 6)  /* full ckks_encode_encrypt_asym      */
+#define BENCH_SEL_ENCODE         (1u << 7)  /* ckks_encode_base only (scalar, the
+                                               same on every Vicuna configuration) */
 
 #define BENCH_SEL_KERNELS (BENCH_SEL_POLY_ADD_MOD | BENCH_SEL_POLY_NEG_MOD | \
                            BENCH_SEL_POLY_MUL_MOD | BENCH_SEL_NTT_SHOUP | BENCH_SEL_NTT)

@@ -29,6 +29,7 @@ GROUP_TITLES = OrderedDict(
         ("sym_step", "ckks_encode_encrypt_sym: per step (summed over primes)"),
         ("asym_total", "ckks_encode_encrypt_asym: whole function (all primes)"),
         ("asym_step", "ckks_encode_encrypt_asym: per step (summed over primes)"),
+        ("setup", "One-time setup of the RVV NTT (per prime, not in the totals)"),
         ("encode", "Encoding (floating point, not vectorized)"),
     ]
 )
