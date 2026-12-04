@@ -65,7 +65,9 @@ Note: On the Sphere M4, will not work if this is non-otf for n = 4K and in Debug
 1 = load
 2 = compute "one-shot" (not yet supported)
 */
+#ifndef SE_IFFT_TYPE  // can be set from the build (-DSE_IFFT_TYPE=...)
 #define SE_IFFT_TYPE 0
+#endif
 
 /**
 NTT type.
@@ -77,7 +79,9 @@ Note: On the Sphere M4, will not work if this is load-fast for n = 4K and in Deb
 2 = load
 3 = load fast
 */
+#ifndef SE_NTT_TYPE  // can be set from the build (-DSE_NTT_TYPE=...)
 #define SE_NTT_TYPE 1
+#endif
 
 /**
 Index map type.
@@ -91,7 +95,9 @@ reset to option 4 (i.e. load persistent for symmetric, load for asymmetric)
 3 = load persistent
 4 = load persistent for symmetric, load for asymmetric
 */
+#ifndef SE_INDEX_MAP_TYPE  // can be set from the build (-DSE_INDEX_MAP_TYPE=...)
 #define SE_INDEX_MAP_TYPE 1
+#endif
 
 /**
 Secret key type. (Ignored in asymmetric mode).
@@ -114,7 +120,9 @@ Note: On M4, this will be force set to 1.
 1 = copy from headers into separate buffer (no file I/O)
 2 = load from code directly                (not supported)
 */
+#ifndef SE_DATA_LOAD_TYPE  // can be set from the build (-DSE_DATA_LOAD_TYPE=...)
 #define SE_DATA_LOAD_TYPE 0
+#endif
 
 // =============================================================================
 //                      Optional / Advanced Configurations

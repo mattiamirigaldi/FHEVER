@@ -19,13 +19,37 @@
 #define BENCH_SEL_NTT            (1u << 4)  /* kernel: negacyclic forward NTT     */
 #define BENCH_SEL_ENCRYPT_SYM    (1u << 5)  /* full ckks_encode_encrypt_sym       */
 #define BENCH_SEL_ENCRYPT_ASYM   (1u << 6)  /* full ckks_encode_encrypt_asym      */
+#define BENCH_SEL_NTT_CT         (1u << 8)  /* kernel: Cooley-Tukey NTT (rvv_ntt_ct.c) */
+#define BENCH_SEL_NTT_FAST       (1u << 9)  /* kernel: rvv_ntt_inpl vs the library's
+                                               fast NTT mode (scalar baseline)  */
 #define BENCH_SEL_ENCODE         (1u << 7)  /* ckks_encode_base only (scalar, the
                                                same on every Vicuna configuration) */
 
 #define BENCH_SEL_KERNELS (BENCH_SEL_POLY_ADD_MOD | BENCH_SEL_POLY_NEG_MOD | \
-                           BENCH_SEL_POLY_MUL_MOD | BENCH_SEL_NTT_SHOUP | BENCH_SEL_NTT)
+                           BENCH_SEL_POLY_MUL_MOD | BENCH_SEL_NTT_SHOUP | BENCH_SEL_NTT | \
+                           BENCH_SEL_NTT_CT | BENCH_SEL_NTT_FAST)
 #define BENCH_SEL_E2E     (BENCH_SEL_ENCRYPT_SYM | BENCH_SEL_ENCRYPT_ASYM)
 #define BENCH_SEL_ALL     (BENCH_SEL_KERNELS | BENCH_SEL_E2E)
+
+/* NTT variants (kernels/ntt/), each against the library's fast scalar NTT.
+   Not part of BENCH_SEL_ALL, to keep the default firmware within the 64 KiB
+   code memory; select them explicitly (script job "ntt_variants"). */
+#define BENCH_SEL_NTTV_KL_V1     (1u << 10) /* ntt/ntt_kl_v1.c                   */
+#define BENCH_SEL_NTTV_KL_REUSE  (1u << 11) /* ntt/ntt_kl_reuse.c                */
+#define BENCH_SEL_NTTV_KL_LAZY   (1u << 12) /* ntt/ntt_kl_lazy.c                 */
+#define BENCH_SEL_NTTV_CT        (1u << 13) /* ntt/ntt_ct.c                      */
+#define BENCH_SEL_NTT_VARIANTS   (BENCH_SEL_NTTV_KL_V1 | BENCH_SEL_NTTV_KL_REUSE | \
+                                  BENCH_SEL_NTTV_KL_LAZY | BENCH_SEL_NTTV_CT)
+
+/* Scalar profile of the library on the host core alone (bench_profile.c),
+   used by scripts/seal_benchmark/seal_embedded_profile.sh together with the
+   end-to-end jobs built with BENCH_SCALAR_ONLY=1. No vector code runs. Not
+   part of BENCH_SEL_ALL. */
+#define BENCH_SEL_PROF_ENCODE      (1u << 14) /* ckks_encode_base, step by step   */
+#define BENCH_SEL_PROF_SAMPLE_SYM  (1u << 15) /* ckks_sym_init                    */
+#define BENCH_SEL_PROF_SAMPLE_ASYM (1u << 16) /* ckks_asym_init, step by step     */
+#define BENCH_SEL_PROFILE          (BENCH_SEL_PROF_ENCODE | BENCH_SEL_PROF_SAMPLE_SYM | \
+                                    BENCH_SEL_PROF_SAMPLE_ASYM)
 
 #ifndef BENCH_SELECT
 #define BENCH_SELECT BENCH_SEL_ALL
@@ -63,6 +87,13 @@
  *    takes tens of millions of cycles, i.e. hours of simulation. */
 #ifndef BENCH_ENCODE
 #define BENCH_ENCODE 1
+#endif
+
+/* 1: the end-to-end benchmarks (bench_e2e_*.c) time only the scalar
+ *    library: no RVV version, no Shoup table, outputs compared by hash.
+ *    Used by the scalar profile (seal_embedded_profile.sh). */
+#ifndef BENCH_SCALAR_ONLY
+#define BENCH_SCALAR_ONLY 0
 #endif
 
 /* Seed for the deterministic input generator of the kernel benchmarks. */

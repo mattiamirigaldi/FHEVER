@@ -120,6 +120,13 @@ static inline void bench_meas_accumulate(bench_meas_t *acc, const bench_meas_t *
     acc->spread += m->spread;
 }
 
+/* Memory used by one NTT variant at ring degree n, printed as
+     MEM,<vlen>,<lmul>,<variant>,<n>,<tables_B>,<buffers_B>,<static_B>
+   tables: twiddle tables (RAM), buffers: extra work buffers, static: static
+   arrays. Code size is added by scripts/bench_to_md.py from the ELF. */
+void bench_report_mem(const char *variant, uint32_t n, uint32_t tables, uint32_t buffers,
+                      uint32_t statics);
+
 /* Prints the summary table of all rows reported so far. Returns the number of
    FAIL rows. */
 int bench_summary(void);
@@ -127,6 +134,10 @@ int bench_summary(void);
 /* ------------------------------------------------------------------------- */
 /* Helpers                                                                   */
 /* ------------------------------------------------------------------------- */
+
+/* FNV-1a hash over nwords 32-bit words: compares outputs without keeping a
+   copy (the heap is too small for a second set of buffers at N = 4096). */
+uint64_t bench_hash(const void *p, size_t nwords);
 
 /* Enables the counters, prints the configuration, calibrates the overhead. */
 void bench_init(void);

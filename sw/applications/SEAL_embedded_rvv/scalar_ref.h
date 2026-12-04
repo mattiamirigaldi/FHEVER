@@ -13,11 +13,15 @@
 #ifndef SCALAR_REF_H
 #define SCALAR_REF_H
 
+#include <complex.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "defines.h"
 #include "modulus.h"
+#include "parameters.h"
+#include "uintmodarith.h"
 
 void ref_poly_add_mod_inpl(ZZ *p1, const ZZ *p2, size_t n, const Modulus *mod);
 void ref_poly_neg_mod_inpl(ZZ *p1, size_t n, const Modulus *mod);
@@ -26,5 +30,23 @@ void ref_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t n, const Modulus *mod);
 /* Shoup table with the straightforward 64-bit division (reference for
    rvv_ntt_shoup_table). */
 void ref_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mod);
+
+/* SEAL-Embedded's "fast" NTT mode (SE_NTT_FAST): lazy Harvey butterflies with
+   precomputed (root, quotient) pairs, followed by the final reduction that
+   ntt_inpl() does in that mode. The library compiles it only when built with
+   SE_NTT_TYPE 3, so it is copied here unchanged (see scalar_ref.c). Output is
+   identical to ntt_inpl() in one-shot mode. */
+void ref_ntt_fast_inpl(const Parms *parms, const MUMO *ntt_fast_roots, ZZ *vec);
+
+/* Builds the fast-mode table: operand = root, quotient = floor(root * 2^32 / q),
+   i.e. the roots of ntt_roots_initialize() paired with the Shoup table. In the
+   library it is loaded precomputed from flash; here it is built before timing. */
+void ref_ntt_fast_table(const ZZ *roots, const ZZ *shoup, MUMO *fast_roots, size_t n);
+
+/* Encoding steps for the scalar profile (bench_profile.c): copies of the parts
+   of ckks_encode_base() (ckks_common.c) that the library keeps inside it. */
+void ref_encode_place(const flpt *values, size_t values_len, const uint16_t *index_map, size_t n,
+                      double complex *conj_vals);
+bool ref_encode_scale_round(const Parms *parms, double complex *conj_vals); /* -> int64 in place */
 
 #endif /* SCALAR_REF_H */

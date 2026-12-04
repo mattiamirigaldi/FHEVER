@@ -2,16 +2,19 @@
  * @file rvv_ckks_asym.c
  * @brief RVV version of ckks_encode_encrypt_asym() (ckks_asym.c).
  *
- * Same steps, in the same order, as the scalar function; the NTTs and the
- * element-wise modular operations run on the vector unit. Produces
- * bit-identical output.
+ * Same steps, in the same order, as the scalar function. The NTTs and the
+ * element-wise modular operations run on the vector unit. 
+ * Verified against scalar and it produces bit-identical output.
  */
+#include "bench_config.h"
 #include "ckks_common.h"
 #include "ntt.h"
 #include "rvv.h"
 #include "sample.h"
 
-#if !(defined(SE_NTT_ONE_SHOT) || defined(SE_NTT_REG))
+/* Scalar-only builds (BENCH_SCALAR_ONLY, e.g. the scalar profile in the
+   library's fast setting) never call this file: no restriction there. */
+#if !BENCH_SCALAR_ONLY && !(defined(SE_NTT_ONE_SHOT) || defined(SE_NTT_REG))
 #error "rvv_ntt_inpl needs plain NTT roots: SE_NTT_TYPE must be 1 (one-shot) or 2 (reg)"
 #endif
 

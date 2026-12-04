@@ -93,6 +93,85 @@ static void case_ntt(size_t n, const Parms *parms, const ZZ *roots, const ZZ *sh
     bench_report("kernel", "ntt", n, &ms, &mr, ok ? BENCH_PASS : BENCH_FAIL);
 }
 
+/* Cooley-Tukey NTT: same input, same reference (ntt_inpl) as case_ntt. */
+static void case_ntt_ct(size_t n, const Parms *parms, const ZZ *roots, ZZ *a, ZZ *a0, ZZ *ref)
+{
+    bench_meas_t ms, mr;
+    make_input(a0, n, parms->curr_modulus->value);
+
+    BENCH_MEASURE(ms, memcpy(a, a0, n * sizeof(ZZ)), ntt_inpl(parms, roots, a));
+    memcpy(ref, a, n * sizeof(ZZ));
+    BENCH_MEASURE(mr, memcpy(a, a0, n * sizeof(ZZ)), rvv_ntt_ct_inpl(parms, roots, a));
+    bool ok = bench_check("ntt_ct", ref, a, n);
+    bench_report("kernel", "ntt_ct", n, &ms, &mr, ok ? BENCH_PASS : BENCH_FAIL);
+}
+
+/* rvv_ntt_inpl against the library's fast NTT mode (SE_NTT_FAST): the
+   strongest scalar baseline, which like rvv_ntt_inpl uses precomputed
+   multiplication quotients. Both tables are built before timing. */
+static void case_ntt_fast(size_t n, const Parms *parms, const ZZ *roots, const ZZ *shoup,
+                          MUMO *fast_roots, ZZ *a, ZZ *a0, ZZ *tmp, ZZ *ref)
+{
+    bench_meas_t ms, mr;
+    make_input(a0, n, parms->curr_modulus->value);
+    ref_ntt_fast_table(roots, shoup, fast_roots, n);
+
+    /* the fast-mode NTT must give exactly the one-shot result */
+    memcpy(a, a0, n * sizeof(ZZ));
+    ntt_inpl(parms, roots, a);
+    memcpy(ref, a, n * sizeof(ZZ));
+    BENCH_MEASURE(ms, memcpy(a, a0, n * sizeof(ZZ)), ref_ntt_fast_inpl(parms, fast_roots, a));
+    bool ok = bench_check("ntt_fast (scalar fast mode)", ref, a, n);
+    BENCH_MEASURE(mr, memcpy(a, a0, n * sizeof(ZZ)), rvv_ntt_inpl(parms, roots, shoup, a, tmp));
+    ok &= bench_check("ntt_fast (rvv)", ref, a, n);
+    bench_report("kernel", "ntt_fast", n, &ms, &mr, ok ? BENCH_PASS : BENCH_FAIL);
+}
+
+/* RAM used by each NTT variant (twiddle tables, work buffers, static arrays). */
+static void report_ntt_memory(size_t n)
+{
+    const uint32_t w = (uint32_t)(n * sizeof(ZZ));
+    bench_report_mem("ntt_oneshot", n, w, 0, 0);                 /* roots                  */
+    bench_report_mem("ntt_fast", n, (uint32_t)(n * sizeof(MUMO)), 0, 0); /* (root, quotient) */
+    bench_report_mem("rvv_ntt_ct", n, w, 0, 0);                  /* roots                  */
+    bench_report_mem("rvv_ntt_kl_v1", n, 2 * w, w,               /* roots + Shoup, tmp     */
+                     (uint32_t)rvv_ntt_kl_v1_static_bytes());    /* twiddle patterns       */
+    bench_report_mem("rvv_ntt_kl_reuse", n, 2 * w, w, 0);        /* roots + Shoup, tmp     */
+    bench_report_mem("rvv_ntt_kl_lazy", n, 2 * w, w, 0);         /* roots + Shoup, tmp     */
+}
+
+/* NTT variants (kernels/ntt/) against the library's fast scalar NTT, on the
+   same input. Row group "ntt", one row per variant; every output is checked
+   against the one-shot ntt_inpl(). The scalar fast NTT is timed once. */
+#if (BENCH_SELECT & BENCH_SEL_NTT_VARIANTS)
+static void case_ntt_variants(size_t n, const Parms *parms, const ZZ *roots, const ZZ *shoup,
+                              MUMO *fast_roots, ZZ *a, ZZ *a0, ZZ *tmp, ZZ *ref, uint32_t select)
+{
+    bench_meas_t ms, mr;
+    make_input(a0, n, parms->curr_modulus->value);
+    ref_ntt_fast_table(roots, shoup, fast_roots, n);
+
+    memcpy(a, a0, n * sizeof(ZZ));
+    ntt_inpl(parms, roots, a);
+    memcpy(ref, a, n * sizeof(ZZ));
+    BENCH_MEASURE(ms, memcpy(a, a0, n * sizeof(ZZ)), ref_ntt_fast_inpl(parms, fast_roots, a));
+    bool fast_ok = bench_check("ntt variants: scalar fast mode", ref, a, n);
+
+#define NTT_VARIANT(bit, name, call)                                                        \
+    if (select & (bit))                                                                      \
+    {                                                                                        \
+        BENCH_MEASURE(mr, memcpy(a, a0, n * sizeof(ZZ)), call);                              \
+        bool ok = fast_ok & bench_check("ntt variant " name, ref, a, n);                     \
+        bench_report("ntt", name, n, &ms, &mr, ok ? BENCH_PASS : BENCH_FAIL);                \
+    }
+    NTT_VARIANT(BENCH_SEL_NTTV_KL_V1, "kl_v1", rvv_ntt_kl_v1_inpl(parms, roots, shoup, a, tmp))
+    NTT_VARIANT(BENCH_SEL_NTTV_KL_REUSE, "kl_reuse", rvv_ntt_kl_reuse_inpl(parms, roots, shoup, a, tmp))
+    NTT_VARIANT(BENCH_SEL_NTTV_KL_LAZY, "kl_lazy", rvv_ntt_kl_lazy_inpl(parms, roots, shoup, a, tmp))
+    NTT_VARIANT(BENCH_SEL_NTTV_CT, "ct", rvv_ntt_ct_inpl(parms, roots, a))
+#undef NTT_VARIANT
+}
+#endif
+
 void bench_kernels(size_t n, size_t nprimes, uint32_t select)
 {
     printf("\n--- kernels (n=%u) ---\n", (unsigned)n);
@@ -112,7 +191,10 @@ void bench_kernels(size_t n, size_t nprimes, uint32_t select)
     ZZ *roots = malloc(n * sizeof(ZZ));
     ZZ *shoup = malloc(n * sizeof(ZZ));
     ZZ *tmp   = malloc(n * sizeof(ZZ));
-    if (!index_map || !a || !a0 || !b || !ref || !roots || !shoup || !tmp)
+    const bool need_fast = (select & (BENCH_SEL_NTT_FAST | BENCH_SEL_NTT_VARIANTS)) != 0;
+    MUMO *fast_roots     = need_fast ? malloc(n * sizeof(MUMO)) : NULL;
+    if (!index_map || !a || !a0 || !b || !ref || !roots || !shoup || !tmp ||
+        (need_fast && !fast_roots))
     {
         printf("bench_kernels: out of memory\n");
         bench_report("kernel", "all", n, NULL, NULL, BENCH_SKIP);
@@ -127,19 +209,29 @@ void bench_kernels(size_t n, size_t nprimes, uint32_t select)
     if (select & BENCH_SEL_POLY_NEG_MOD) case_neg_mod(n, mod, a, a0, ref);
     if (select & BENCH_SEL_POLY_MUL_MOD) case_mul_mod(n, mod, a, a0, b, ref);
 
-    if (select & (BENCH_SEL_NTT_SHOUP | BENCH_SEL_NTT))
+    if (select & (BENCH_SEL_NTT_SHOUP | BENCH_SEL_NTT | BENCH_SEL_NTT_CT | BENCH_SEL_NTT_FAST |
+                  BENCH_SEL_NTT_VARIANTS))
     {
+        report_ntt_memory(n);
         ntt_roots_initialize(&parms, roots);
         if (select & BENCH_SEL_NTT_SHOUP)
             case_ntt_shoup(n, mod, roots, shoup, ref);
         else
             rvv_ntt_shoup_table(roots, shoup, n, mod);
         if (select & BENCH_SEL_NTT) case_ntt(n, &parms, roots, shoup, a, a0, tmp, ref);
+        if (select & BENCH_SEL_NTT_CT) case_ntt_ct(n, &parms, roots, a, a0, ref);
+        if (select & BENCH_SEL_NTT_FAST)
+            case_ntt_fast(n, &parms, roots, shoup, fast_roots, a, a0, tmp, ref);
+#if (BENCH_SELECT & BENCH_SEL_NTT_VARIANTS)  /* compiled only when selected (code size) */
+        if (select & BENCH_SEL_NTT_VARIANTS)
+            case_ntt_variants(n, &parms, roots, shoup, fast_roots, a, a0, tmp, ref, select);
+#endif
     }
 
     delete_parameters(&parms);
 
 out:
+    free(fast_roots);
     free(tmp);
     free(shoup);
     free(roots);

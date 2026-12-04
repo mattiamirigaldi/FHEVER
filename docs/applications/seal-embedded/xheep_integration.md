@@ -81,12 +81,13 @@ The SEAL-embedded memory layout is defined in a dedicated configuration file (`c
 | `data` | `0x10000` | 384 KB | Data / heap / stack |
 | `vrf` | `0x70000` | 64 KB | Vector register file region |
 
-The configuration uses 16 RAM banks (32 KB each). See [memory requirements](rvv_profiling.md#memory-requirements) for how this constrains the polynomial degree `N`.
+The configuration uses 16 RAM banks (32 KB each). See [memory requirements](../../vector%20coprocessors/rvv_profiling.md#memory-requirements) for how this constrains the polynomial degree `N`.
 
 > `[PLACEHOLDER]` — confirm whether the same layout is used for the scalar and vector builds, and note the total available RAM.
 
 ## Related Documents
 
 - [SEAL-embedded architecture](architecture.md)
-- [RVV profiling](rvv_profiling.md)
+- [Scalar profile (CV32E40X only)](scalar_profiling.md)
+- [RVV profiling](../../vector%20coprocessors/rvv_profiling.md)
 - [FPGA synthesis](../../coprocessors/vicuna/fpga_synthesis.md)

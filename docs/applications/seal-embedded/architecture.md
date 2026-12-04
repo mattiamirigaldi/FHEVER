@@ -5,16 +5,13 @@
 
 **SEAL-embedded** is a homomorphic-encryption (HE) library targeted at resource-constrained **edge devices**. HE allows computation to be performed directly on encrypted data, so the device never needs plaintext access.
 
-Running HE on a microcontroller is demanding because the underlying arithmetic works on **polynomials with large coefficients modulo a prime**. The dominant cost is polynomial multiplication, which is implemented with the Number Theoretic Transform (NTT) and modular arithmetic primitives.
+Running HE on a microcontroller is demanding because the underlying arithmetic works on **polynomials with large coefficients modulo a prime**. The dominant cost in homomorphic encryption is polynomial multiplication, which is implemented with the Number Theoretic Transform (NTT) and modular arithmetic primitives.
 
 ### Goals of the port
 
-- Run SEAL-embedded on the X-HEEP software/hardware ecosystem.
-- **Vectorize** the hot arithmetic kernels with RISC-V Vector (RVV) instructions, compiled for the **Vicuna** coprocessor.
-- Keep a scalar reference path for correctness comparison.
+Run SEAL-embedded on the X-HEEP software/hardware ecosystem.
 
 ## Main Cryptographic Phases
-
 
 | Phase | Description | Key primitives |
 | --- | --- | --- |
@@ -81,5 +78,6 @@ Reduces a wide (64-bit) intermediate product modulo a 32-bit modulus using the B
 ## Related Documents
 
 - [X-HEEP integration](xheep_integration.md)
-- [RVV profiling](rvv_profiling.md)
+- [Scalar profile (CV32E40X only)](scalar_profiling.md)
+- [RVV profiling](../../vector%20coprocessors/rvv_profiling.md)
 - [Vicuna CV-X-IF integration](../../coprocessors/vicuna/integration_cvxif.md)

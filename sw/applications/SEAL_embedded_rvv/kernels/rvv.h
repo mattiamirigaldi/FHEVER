@@ -53,8 +53,13 @@
 /* vtype string for 32-bit elements with the configured LMUL, e.g. "e32, m4" */
 #define RVV_E32 "e32, m" RVV_STR(RVV_LMUL)
 
-/* Largest VLEN the kernels support (static twiddle buffer in rvv_ntt.c). */
+/* Largest VLEN the kernels support: sizes the static twiddle-pattern buffers
+   of ntt/ntt_kl_v1.c (2 x VLEN/32 x LMUL words). Set it to the VLEN of the target
+   (the benchmark script passes -DRVV_MAX_VLEN=<VREG_W>) so that no memory is
+   wasted; rvv_ntt_kl_v1_inpl() checks it at run time. */
+#ifndef RVV_MAX_VLEN
 #define RVV_MAX_VLEN  4096
+#endif
 #define RVV_MAX_VLMAX (RVV_MAX_VLEN / 32 * RVV_LMUL)
 
 /* All vector registers, for asm clobber lists. */
@@ -93,19 +98,10 @@ void rvv_poly_neg_mod_inpl(ZZ *p1, size_t n, const Modulus *mod);
 void rvv_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t n, const Modulus *mod);
 
 /* ---------------------------------------------------------------------------
- * NTT
+ * NTT: all variants, and the one used by the encryption (rvv_ntt_inpl,
+ * selected with RVV_NTT), are declared in ntt/rvv_ntt.h.
  * ------------------------------------------------------------------------- */
-
-/* shoup[i] = floor(roots[i] * 2^32 / q), for i in [0, n). Needed by rvv_ntt_inpl.
-   Computed with Barrett (no division). */
-void rvv_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mod);
-
-/* In-place negacyclic forward NTT. Same input, output and output order as
-   ntt_inpl() (ntt.h) with SE_NTT_ONE_SHOT or SE_NTT_REG.
-   ntt_roots: roots from ntt_roots_initialize(); ntt_shoup: from rvv_ntt_shoup_table();
-   tmp: scratch buffer of n elements. */
-void rvv_ntt_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *vec,
-                  ZZ *tmp);
+#include "rvv_ntt.h"
 
 /* ---------------------------------------------------------------------------
  * Full encryption (for one prime of the modulus chain)

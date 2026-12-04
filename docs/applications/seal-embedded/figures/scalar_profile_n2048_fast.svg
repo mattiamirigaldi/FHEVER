@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="432" viewBox="0 0 720 432" font-family="Helvetica, Arial, sans-serif">
+<rect width="720" height="432" fill="#ffffff"/>
+<text x="20" y="30" font-size="16" font-weight="600" fill="#191919">Encode + encrypt one message on CV32E40X (N = 2048, fast setting)</text>
+<text x="190.0" y="66" text-anchor="middle" font-size="14" fill="#191919"><tspan font-weight="600">Symmetric</tspan><tspan fill="#666666"> · 30.9 M cycles</tspan></text>
+<path d="M190.0,216.0 L190.0,106.0 A110,110 0 1 1 105.4,286.3 Z" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encoding: IFFT: 19,793,551 cycles (64.0 %)</title></path>
+<text x="302.2" y="273.7" text-anchor="start" font-size="13" fill="#191919">64 %</text>
+<path d="M190.0,216.0 L105.4,286.3 A110,110 0 0 1 93.7,269.2 Z" fill="#f47230" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encoding: other: 926,513 cycles (3.0 %)</title></path>
+<text x="87.6" y="290.9" text-anchor="end" font-size="13" fill="#191919">3 %</text>
+<path d="M190.0,216.0 L93.7,269.2 A110,110 0 0 1 155.2,111.7 Z" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Sampling (PRNG): 8,635,176 cycles (27.9 %)</title></path>
+<text x="74.5" y="175.9" text-anchor="end" font-size="13" fill="#191919">28 %</text>
+<path d="M190.0,216.0 L155.2,111.7 A110,110 0 0 1 173.8,107.2 Z" fill="#f2a600" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encryption: NTT: 860,618 cycles (2.8 %)</title></path>
+<text x="161.1" y="100.4" text-anchor="middle" font-size="13" fill="#191919">3 %</text>
+<path d="M190.0,216.0 L173.8,107.2 A110,110 0 0 1 190.0,106.0 Z" fill="#ee7fac" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encryption: other: 726,169 cycles (2.3 %)</title></path>
+<text x="180.9" y="97.3" text-anchor="middle" font-size="13" fill="#191919">2 %</text>
+<text x="530.0" y="66" text-anchor="middle" font-size="14" fill="#191919"><tspan font-weight="600">Asymmetric</tspan><tspan fill="#666666"> · 36.2 M cycles</tspan></text>
+<path d="M530.0,216.0 L530.0,106.0 A110,110 0 1 1 498.6,321.4 Z" fill="#257de0" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encoding: IFFT: 19,793,551 cycles (54.6 %)</title></path>
+<text x="652.7" y="238.9" text-anchor="start" font-size="13" fill="#191919">55 %</text>
+<path d="M530.0,216.0 L498.6,321.4 A110,110 0 0 1 482.1,315.0 Z" fill="#f47230" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encoding: other: 926,513 cycles (2.6 %)</title></path>
+<text x="485.2" y="336.6" text-anchor="end" font-size="13" fill="#191919">3 %</text>
+<path d="M530.0,216.0 L482.1,315.0 A110,110 0 0 1 490.1,113.5 Z" fill="#00b894" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Sampling (PRNG): 13,382,159 cycles (36.9 %)</title></path>
+<text x="406.1" y="216.1" text-anchor="end" font-size="13" fill="#191919">37 %</text>
+<path d="M530.0,216.0 L490.1,113.5 A110,110 0 0 1 513.8,107.2 Z" fill="#f2a600" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encryption: NTT: 1,290,927 cycles (3.6 %)</title></path>
+<text x="498.1" y="101.2" text-anchor="end" font-size="13" fill="#191919">4 %</text>
+<path d="M530.0,216.0 L513.8,107.2 A110,110 0 0 1 530.0,106.0 Z" fill="#ee7fac" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"><title>Encryption: other: 853,159 cycles (2.4 %)</title></path>
+<text x="520.8" y="97.3" text-anchor="middle" font-size="13" fill="#191919">2 %</text>
+<rect x="50" y="361" width="14" height="14" rx="3" fill="#257de0"/>
+<text x="72" y="373" font-size="13" fill="#191919">Encoding: IFFT</text>
+<rect x="270" y="361" width="14" height="14" rx="3" fill="#f47230"/>
+<text x="292" y="373" font-size="13" fill="#191919">Encoding: other</text>
+<rect x="490" y="361" width="14" height="14" rx="3" fill="#00b894"/>
+<text x="512" y="373" font-size="13" fill="#191919">Sampling (PRNG)</text>
+<rect x="50" y="387" width="14" height="14" rx="3" fill="#f2a600"/>
+<text x="72" y="399" font-size="13" fill="#191919">Encryption: NTT</text>
+<rect x="270" y="387" width="14" height="14" rx="3" fill="#ee7fac"/>
+<text x="292" y="399" font-size="13" fill="#191919">Encryption: other</text>
+</svg>

@@ -7,6 +7,7 @@
  * expansion, root generation and plaintext reduction stay scalar (as in the
  * scalar function). Produces bit-identical output.
  */
+#include "bench_config.h"
 #include "ckks_common.h"
 #include "ntt.h"
 #include "rvv.h"
@@ -15,7 +16,9 @@
 #if !defined(SE_SK_PERSISTENT)
 #error "rvv_ckks_encode_encrypt_sym only implements SE_SK_TYPE 2 (SE_SK_PERSISTENT)"
 #endif
-#if !(defined(SE_NTT_ONE_SHOT) || defined(SE_NTT_REG))
+/* Scalar-only builds (BENCH_SCALAR_ONLY, e.g. the scalar profile in the
+   library's fast setting) never call this file: no restriction there. */
+#if !BENCH_SCALAR_ONLY && !(defined(SE_NTT_ONE_SHOT) || defined(SE_NTT_REG))
 #error "rvv_ntt_inpl needs plain NTT roots: SE_NTT_TYPE must be 1 (one-shot) or 2 (reg)"
 #endif
 

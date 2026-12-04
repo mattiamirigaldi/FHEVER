@@ -58,6 +58,14 @@ set(CMAKE_CXX_STANDARD 14)
 SET(MAINFILE "main")
 
 
+# Ring degree whose precomputed SEAL-Embedded headers (sw/SEAL_embedded/params/n<N>)
+# are used: environment variable SE_PARAMS_N, default 4096.
+if(DEFINED ENV{SE_PARAMS_N})
+  SET(SE_PARAMS_N $ENV{SE_PARAMS_N})
+else()
+  SET(SE_PARAMS_N 4096)
+endif()
+
 #######################################################################
 #      FIND HEADER FILES TO BE INCLUDED
 #######################################################################
@@ -83,7 +91,11 @@ FOREACH(file_path ${new_list})
   elseif( ( ${file_path} MATCHES "${SOURCE_PATH}freertos/" ) AND ( ${PROJECT} MATCHES "freertos" ) )
     SET(add 1)
   elseif( ${file_path} MATCHES "${SOURCE_PATH}SEAL_embedded/"  AND ( ${PROJECT} MATCHES "SEAL_embedded" ) )
-    SET(add 1)
+    # params/ holds one folder of precomputed headers per ring degree
+    # (n1024, n2048, n4096): only the one of SE_PARAMS_N goes on the path
+    if( NOT ${file_path} MATCHES "${SOURCE_PATH}SEAL_embedded/params/" OR ${file_path} MATCHES "${SOURCE_PATH}SEAL_embedded/params/n${SE_PARAMS_N}/" )
+      SET(add 1)
+    endif()
   elseif( ${file_path} MATCHES "${SOURCE_PATH}external/" )
     SET(add 1)
   endif()

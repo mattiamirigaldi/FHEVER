@@ -221,7 +221,9 @@ Core functionality for following two reduce_ functions.
 @param[in] mod            Modulus to reduce value by
 @returns                  Reduced value
 */
-/* RICK: questa funzione restituisce tutti 0 a causa del cast: ZZ *coeff_abs_vec = (ZZ *)&coeff_abs;
+/* Upstream version, disabled: on this target it returns 0 for every input, because of
+   the cast ZZ *coeff_abs_vec = (ZZ *)&coeff_abs. Replaced by the version below, which
+   reduces with the % operator (not constant time).
 ZZ reduce_pte_core(int64_t conj_vals_int, const Modulus *mod)
 {
     uint64_t coeff_abs = (uint64_t)(llabs(conj_vals_int));
@@ -407,22 +409,11 @@ void print_ckks_mempool_size(void)
     {
         size_t mempool_size_B  = mempool_size * sizeof(ZZ);
         size_t mempool_size_KB = mempool_size_B / 1024;
-        /*
-        if (mempool_size_KB)
-            //printf("%s %zu KB\n", print_str_curr, mempool_size_KB);                                   
-            printf("%s %lu KB\n", print_str_curr, mempool_size_KB);     // RICK                                    // NOTE:  modified %zu con %lu perchè mempool_size_*B is a variable of type size_t (unsigned long) 
-        else
-            printf("%s %lu bytes\n", print_str_curr, mempool_size_B);   // RICK
-
-        printf("\t( i.e. [(degree = %lu) * (sizeof(ZZ) = %lu bytes) = ", n, sizeof(ZZ));        */ // RICK        
-        
-        int mem_int_scaled = (mempool_size / (double)n)*10000; 
-        /* 
-        if (n_size_KB)
-            printf("%lu KB] * %d.%04d )\n\n", n_size_KB, mem_int_scaled/10000, abs(mem_int_scaled)%10000);      
-        else
-            printf("%lu bytes] * %d.%04d )\n\n", n_size_B, mem_int_scaled/10000, abs(mem_int_scaled)%10000);    
-                                                                                                */   // RICK
+        // -- Printing disabled on X-HEEP: its printf supports neither %zu nor %f.
+        //    Upstream prints mempool_size_B / mempool_size_KB here, followed by
+        //    "( i.e. [(degree = n) * (sizeof(ZZ) = 4 bytes) = <n bytes>] * <mempool_size / n> )".
+        (void)mempool_size_B; (void)mempool_size_KB; (void)n_size_B; (void)n_size_KB;
+        (void)print_str_curr;
         mempool_size -= n / 2;
         print_str_curr = print_str2;
     }

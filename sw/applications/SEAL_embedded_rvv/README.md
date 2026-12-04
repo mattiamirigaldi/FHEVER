@@ -17,7 +17,7 @@ This folder is the prototype of a vectorized SEAL-Embedded library: the `kernels
 | `kernels/rvv_poly_add_mod.c` | `rvv_poly_add_mod_inpl`: replaces `poly_add_mod_inpl` |
 | `kernels/rvv_poly_neg_mod.c` | `rvv_poly_neg_mod_inpl`: replaces `poly_neg_mod_inpl` |
 | `kernels/rvv_poly_mul_mod.c` | `rvv_poly_mul_mod_inpl`: replaces `poly_mult_mod_ntt_form_inpl` (Barrett) |
-| `kernels/rvv_ntt.c` | `rvv_ntt_inpl`: replaces `ntt_inpl`; `rvv_ntt_shoup_table` (twiddle precompute) |
+| `kernels/ntt/` | all vector NTT variants (`kl_v1`, `kl_reuse`, `kl_lazy`, `ct`), one file each, with `rvv_ntt.h` (API, `RVV_NTT` selection of the NTT used by the encryption) and a [README](kernels/ntt/README.md) comparing them |
 | `kernels/rvv_ckks_sym.c` | `rvv_ckks_encode_encrypt_sym`: replaces `ckks_encode_encrypt_sym` |
 | `kernels/rvv_ckks_asym.c` | `rvv_ckks_encode_encrypt_asym`: replaces `ckks_encode_encrypt_asym` |
 | `main.c` | runs the benchmarks selected in `bench_config.h` |
@@ -25,8 +25,10 @@ This folder is the prototype of a vectorized SEAL-Embedded library: the `kernels
 | `bench.c`, `bench.h` | counters, repeated measurement, result rows, summary |
 | `bench_kernels.c` | kernel benchmarks |
 | `bench_e2e_sym.c`, `bench_e2e_asym.c` | whole-function benchmarks with per-step breakdown |
-| `scalar_ref.c` | out-of-line wrappers of the scalar `static inline` library functions (see Methodology) |
+| `scalar_ref.c` | scalar references: out-of-line wrappers of the `static inline` library functions (see Methodology), and the library's fast-mode NTT (`ntt_lazy_inpl`, compiled by the library only with `SE_NTT_TYPE 3`, copied unchanged) |
+| `bench_profile.c` | scalar-only profile of the steps no other benchmark times: encoding steps (IFFT) and sampling (see below) |
 | `scripts/bench_to_md.py` | turns UART logs into the results table of this README |
+| `scripts/profile_to_md.py` | summary of one scalar profile run (one N, one library version): shares, per-step tables and SVG pie charts (used by `scripts/seal_benchmark/seal_embedded_profile.sh`) |
 
 ## What is measured
 
@@ -36,13 +38,17 @@ This folder is the prototype of a vectorized SEAL-Embedded library: the `kernels
 | `kernel` | `poly_neg_mod` | `poly_neg_mod_inpl` | `rvv_poly_neg_mod_inpl` |
 | `kernel` | `poly_mul_mod` | `poly_mult_mod_ntt_form_inpl` | `rvv_poly_mul_mod_inpl` |
 | `kernel` | `ntt_shoup_table` | 64-bit division per twiddle | `rvv_ntt_shoup_table` |
-| `kernel` | `ntt` | `ntt_inpl` | `rvv_ntt_inpl` |
+| `kernel` | `ntt` | `ntt_inpl` | `rvv_ntt_inpl`: the NTT used by the encryption (`RVV_NTT`) |
+| `kernel` | `ntt_ct` | `ntt_inpl` | `rvv_ntt_ct_inpl` (Cooley-Tukey, for comparison) |
+| `kernel` | `ntt_fast` | library **fast** NTT mode (`ntt_lazy_inpl`, lazy Harvey butterflies, precomputed quotients) | `rvv_ntt_inpl`: the strongest scalar baseline |
+| `ntt` | `kl_v1`, `kl_reuse`, `kl_lazy`, `ct` | library fast NTT mode | each variant of `kernels/ntt/` (selection `BENCH_SEL_NTT_VARIANTS`, not part of `BENCH_SEL_ALL`) |
 | `sym_total` | encryption, all primes | `ckks_encode_encrypt_sym` (library) | `rvv_ckks_encode_encrypt_sym` |
 | `sym_total` | `encrypt_sym_excl_sampling`: the same without sampling `a` | | |
 | `sym_step` | each step of the above | same flow, scalar calls | same flow, RVV calls |
 | `asym_total`, `asym_step` | same for public-key encryption | `ckks_encode_encrypt_asym` | `rvv_ckks_encode_encrypt_asym` |
 | `setup` | `ntt_shoup_table`, once per prime, not in the totals | – | `rvv_ntt_shoup_table` |
 | `encode` | `ckks_encode_base` | scalar only | – |
+| `prof_encode`, `prof_sample_sym`, `prof_sample_asym` | encoding steps (placement, [root table copy], IFFT, scale/round) and per-message sampling (`ckks_sym_init`, `ckks_asym_init` step by step), **no vector code** | the library in the version it is built with (balanced or fast) | – (selection `BENCH_SEL_PROFILE`, not part of `BENCH_SEL_ALL`; with `-DBENCH_SCALAR_ONLY=1` the `sym`/`asym` jobs also skip the RVV versions). Script: `scripts/seal_benchmark/seal_embedded_profile.sh`; results: [scalar profiling](../../../docs/applications/seal-embedded/scalar_profiling.md) |
 
 
 ## How to run
@@ -77,6 +83,8 @@ Select what runs with `COMPILER_FLAGS` (several `-D` flags are allowed).
 | `BENCH_REPS` | 3 | repetitions per measurement (minimum is reported) |
 | `BENCH_ENCODE` | 1 | 1: encode a real message (and time it once); 0: random integer plaintext, use in Verilator |
 | `RVV_LMUL` | 4 | register grouping used by the kernels: 1, 2 or 4 |
+| `RVV_NTT` | see `kernels/ntt/rvv_ntt.h` | NTT used by the encryption: `RVV_NTT_KL_V1`, `RVV_NTT_KL_REUSE`, `RVV_NTT_KL_LAZY` |
+| `RVV_MAX_VLEN` | 4096 | largest VLEN supported; sizes the static twiddle-pattern buffers of `rvv_ntt_inpl` (the benchmark script sets it to the configuration's VLEN) |
 
 The run ends with a summary table and `BENCH PASSED` / `BENCH FAILED`; the program's exit code is 1 if any row failed.
 
@@ -89,8 +97,13 @@ python3 scripts/bench_to_md.py results/LOW.log results/MEDIUM.log results/HIGH.l
 
 ## All configurations in simulation
 
-`scripts/seal_benchmark/run_seal_benchmark.sh` builds a Verilator model of each configuration below and runs the kernels, symmetric and asymmetric benchmarks as parallel simulations. 
-It writes the results table to `seal_bench_results/<timestamp>/REPORT.md`.
+`scripts/seal_benchmark/profile_vectorized_se_encryption.sh` builds a Verilator model of one configuration (preset below or custom) and runs the kernels, symmetric and asymmetric benchmarks for the chosen LMUL values and NTT variant as parallel simulations, e.g.
+
+```bash
+scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config LOW --lmul "1 2 4" --ntt kl_lazy
+```
+
+It writes the results table to `seal_bench_results/<CFG>_m<LMULs>_<ntt>_<timestamp>/REPORT.md`. The scalar profile of the library (encoding, sampling, encryption, balanced or fast version) has its own script, `scripts/seal_benchmark/seal_embedded_profile.sh`. Both are described in [Seal_embedded_readme.md](../../../Seal_embedded_readme.md).
 
 ## Tested Vicuna configurations
 
@@ -112,6 +125,8 @@ Vector loads and stores therefore move one 32-bit element per cycle regardless o
 - **Same inputs.**  Kernels use the same pseudo-random inputs (fixed seed) the same public key before every run.
 - **Correctness.** Every RVV output is compared element by element with the scalar output. 
 - **Fair scalar baseline.** Everything that is timed, scalar and RVV, is compiled with `-O2`, and the binary contains vector instructions only in the `rvv_*` functions (the compiler does not auto-vectorize the library). Only the benchmark's own bookkeeping code is compiled with `-Os`, to fit the 64 KB code memory. `scalar_ref.c` exists for this reason: some library functions (`poly_add_mod_inpl`, ...) are `static inline` in headers and would otherwise be compiled with `-Os` inside the benchmark files.
+- **NTT baselines.** The library's default (one-shot) NTT computes its roots at run time and uses Barrett multiplication; its fast mode loads (root, quotient) pairs from flash and uses lazy Harvey butterflies. The vector NTT uses Shoup multiplication with precomputed quotients, like the fast mode, so the `ntt_fast` row (vector NTT vs. fast mode) is the comparison that isolates the gain of vectorization. For `ntt_fast` the fast-mode table is built from the one-shot roots and the Shoup table before timing; its output is checked to equal the one-shot NTT.
+- **Memory.** For each NTT variant the firmware prints `MEM` lines with the RAM it needs (twiddle tables, work buffers, static arrays); the report adds the code size of each NTT from the firmware ELF and shows an "NTT memory" table.
 - **Shoup table.** The RVV NTT uses Shoup multiplication, which needs one precomputed value per twiddle factor. Like a constant table, it is computed once per prime (`rvv_ntt_shoup_table`) and passed to the RVV functions. Its cost is reported separately (`setup` row) and is not part of the encryption totals or speedups.
 - **Sampling of `a`.** Symmetric encryption samples a fresh uniform polynomial `a` with SHAKE-256 (scalar code, in both versions). It must be fresh for every encryption, otherwise two ciphertexts under the same key leak the difference of their messages, so it stays in the `ckks_encode_encrypt_sym` total. `encrypt_sym_excl_sampling` shows the same total without it, i.e. the part the vector unit can accelerate.
 

@@ -42,7 +42,12 @@
 
     linker_script: {
         stack_size: 0x8000
-        heap_size: 0x40000
+        // 224 KB: the heap is reserved whole in the 384 KB data section, next to
+        // rodata and the stack. SEAL-Embedded's fast version at N = 4096 adds
+        // 96 KB of NTT tables to rodata, and a 256 KB heap would no longer fit.
+        // Peak use is ~219 KB (vector asymmetric benchmark at N = 4096);
+        // SEAL_embedded_rvv prints it as "HEAP,<peak>,<size>".
+        heap_size: 0x38000
     }
 
     debug: {

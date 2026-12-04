@@ -18,7 +18,7 @@ import re
 import sys
 
 ORDER = ["LOW", "MEDIUM", "HIGH", "CVE2V"]
-REF_PERIOD = "14"          # common to all configurations
+REF_PERIOD = os.environ.get("REF_PERIOD", "14")   # common to all configurations; override with REF_PERIOD=13
 SUBSYSTEMS = ["v_core", "cpu_subsystem_i", "memory_subsystem_i", "peripheral_subsystem_i",
               "ao_peripheral_subsystem_i", "debug_subsystem_i", "system_bus_i"]
 

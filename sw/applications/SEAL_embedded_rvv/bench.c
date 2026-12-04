@@ -188,6 +188,13 @@ void bench_report_steps(const char *group, const char *const *names, const bool 
     }
 }
 
+void bench_report_mem(const char *variant, uint32_t n, uint32_t tables, uint32_t buffers,
+                      uint32_t statics)
+{
+    printf("MEM,%u,%u,%s,%u,%u,%u,%u\n", (unsigned)bench_vlen_bits(), (unsigned)bench_lmul(),
+           variant, (unsigned)n, (unsigned)tables, (unsigned)buffers, (unsigned)statics);
+}
+
 int bench_summary(void)
 {
     int fails = 0;
@@ -211,6 +218,13 @@ int bench_summary(void)
         if (r->status == BENCH_FAIL) fails++;
     }
     printf("=========================================================================\n");
+    /* Heap high-water mark: newlib-nano's malloc never gives memory back to
+       sbrk, so the current break is the peak. Used to size heap_size in
+       configs/seal_embedded.hjson. */
+    extern char __heap_start[], __heap_end[];
+    extern void *_sbrk(ptrdiff_t incr);
+    printf("HEAP,%u,%u\n", (unsigned)((char *)_sbrk(0) - __heap_start),
+           (unsigned)(__heap_end - __heap_start));
     printf("%s: %d row(s) failed\n", fails ? "BENCH FAILED" : "BENCH PASSED", fails);
     return fails;
 }
@@ -218,6 +232,14 @@ int bench_summary(void)
 /* ------------------------------------------------------------------------- */
 /* Helpers                                                                   */
 /* ------------------------------------------------------------------------- */
+
+uint64_t bench_hash(const void *p, size_t nwords)
+{
+    const uint32_t *w = (const uint32_t *)p;
+    uint64_t h        = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < nwords; i++) h = (h ^ w[i]) * 0x100000001b3ull;
+    return h;
+}
 
 uint32_t bench_vlen_bits(void) { return (uint32_t)(rvv_vlmax_e32m1() * 32); }
 
@@ -285,6 +307,7 @@ void bench_init(void)
     }
     s_overhead = best;
 
-    printf("CFG,vlen=%u,lmul=%u,n=%u,reps=%d,overhead_cyc=%u\n", (unsigned)bench_vlen_bits(),
-           (unsigned)bench_lmul(), (unsigned)BENCH_N, BENCH_REPS, (unsigned)s_overhead.cycles);
+    printf("CFG,vlen=%u,lmul=%u,n=%u,reps=%d,overhead_cyc=%u,ntt=%s\n", (unsigned)bench_vlen_bits(),
+           (unsigned)bench_lmul(), (unsigned)BENCH_N, BENCH_REPS, (unsigned)s_overhead.cycles,
+           RVV_NTT_NAME);
 }
