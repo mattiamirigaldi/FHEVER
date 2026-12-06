@@ -118,7 +118,7 @@ def build(rows):
 def markdown(n, version, d, meta, heap, checks):
     nprimes = {1024: 1, 2048: 1, 4096: 3}.get(n, "?")
     o = [f"# SEAL-Embedded scalar profile: N = {n}, {version} version", ""]
-    o += [f"One message encoded and encrypted on X-HEEP's CV32E40X alone (RV32IM, no FPU: "
+    o += [f"One message encoded and encrypted on X-HEEP's cve2 core (CV32E20) alone (RV32IMC, no FPU: "
           f"the encoding's doubles run in soft-float). N = {n}, {nprimes} "
           f"prime{'s' if nprimes != 1 else ''}. Cycles from `mcycle`, exact (no caches).", ""]
     o += [f"- **Version:** {version}: {VERSIONS.get(version, '?').replace('<N>', str(n))}"]
@@ -204,7 +204,7 @@ def pie_svg(n, version, pies):
          f'font-family="Helvetica, Arial, sans-serif">',
          f'<rect width="{W}" height="{H}" fill="{surf}"/>',
          f'<text x="{pad}" y="{title_y}" font-size="16" font-weight="600" fill="{ink}">'
-         f'Encode + encrypt one message on CV32E40X (N = {n}, {version} version)</text>']
+         f'Encode + encrypt one message on cve2 (N = {n}, {version} version)</text>']
     for i, (title, s) in enumerate(pies):
         cx = pad + col_w * i + col_w / 2
         tot = sum(s.values())

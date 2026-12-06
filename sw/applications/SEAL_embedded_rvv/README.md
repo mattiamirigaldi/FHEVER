@@ -1,10 +1,10 @@
 # SEAL_embedded_rvv: RVV benchmark of SEAL-Embedded CKKS encryption
 
-This application measures how much faster CKKS encryption in [SEAL-Embedded](../../SEAL_embedded) runs when its polynomial arithmetic uses the Vicuna vector coprocessor (RISC-V Vector extension, Zve32x) instead of the CV32E40X scalar core.
+This application measures how much faster CKKS encryption in [SEAL-Embedded](../../SEAL_embedded) runs when its polynomial arithmetic uses the vector extension of the [ANT-V](https://github.com/edge-group-polito/ANT-V) core (a subset of RISC-V Vector 1.0) instead of the scalar cve2 (CV32E20) core.
 
 For every operation it runs the **scalar** SEAL-Embedded code and the **RVV** code on the same inputs, checks that the outputs are **bit-identical**, and reports cycles, retired instructions and speedup.
 
-Only encryption is vectorized. Encoding (`ckks_encode_base`) uses floating point and cannot be vectorized by Vicuna since in this configuration not used a floating point unit. 
+Only encryption is vectorized. Encoding (`ckks_encode_base`) uses floating point: the core has no FPU and the vector unit is integer-only (SEW 8/16/32), so encoding stays scalar.
 The encoding cost is reported for reference.
 
 This folder is the prototype of a vectorized SEAL-Embedded library: the `kernels/` folder contains only RVV code and is meant to move into the library once it is stable.
@@ -103,22 +103,26 @@ scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config LOW --lmul "
 
 It writes the results table to `seal_bench_results/<CFG>_m<LMULs>_<ntt>_<timestamp>/REPORT.md`. The scalar profile of the library (encoding, sampling, encryption, balanced or fast version) has its own script, `scripts/seal_benchmark/seal_embedded_profile.sh`. Both are described in [Seal_embedded_readme.md](../../../Seal_embedded_readme.md).
 
-## Tested Vicuna configurations
+## Configurations
 
-| Name | `VREG_W` (VLEN) | Multiplier width | `VPROC_CONFIG` | `VPORT_POLICY` |
-|---|---|---|---|---|
-| LOW | 128 | 32 | `compact` | `some` |
-| MEDIUM | 512 | 128 | `dual` | `few` |
-| HIGH | 2048 | 1024 | `triple` | `some` |
+The hardware presets are defined in `scripts/seal_benchmark/common.sh` (`CONFIGS`) and passed to `make mcu-gen CPU=cv32e20 RV32VX=<0|1> VLEN=<bits>`.
 
-The multiplier width follows from the other settings (Vicuna `config.mk`): 32 bit for `compact`; for `dual`/`triple` it is `VREG_W`/4 with `few`, `VREG_W`/2 with `some`, `VREG_W` with `many`. In `triple` the ALU pipeline has the same width as the multiplier with `many`, `VREG_W`/2 otherwise; in `dual` the ALU shares the 32-bit load/store pipeline.
+| Name | Core | `RV32VX` | `VLEN` | 32-bit elements per vector register | Vector registers in SRAM (32 × VLEN/8) |
+|---|---|---|---|---|---|
+| CVE2 | cve2, scalar baseline | 0 | – | – | – |
+| LOW | ANT-V | 1 | 128 | 4 | 512 B |
+| MEDIUM | ANT-V | 1 | 512 | 16 | 2 KiB |
+| HIGH | ANT-V | 1 | 2048 | 64 | 8 KiB |
 
-In all three configurations Vicuna's memory interface is 32 bits wide (`XIF_MEM_W = 32`) since limited by XIF interface.
-Vector loads and stores therefore move one 32-bit element per cycle regardless of VLEN, which limits the speedup of memory-bound kernels (`poly_add_mod`, `poly_neg_mod`) and makes wider configurations help mostly the multiply-heavy ones (NTT, `poly_mul_mod`).
+ANT-V executes vector instructions on cve2's 32-bit datapath (fracturable adder and multiplier) and keeps its 32 vector registers memory-mapped in the SoC SRAM (`vrf` linker section of `configs/seal_embedded.hjson`, 64 KiB at `0x70000`), accessed through the data memory port it shares with scalar loads and stores.
+
+### Porting to ANT-V
+
+The kernels were written for a full RVV 1.0 (Zve32x) unit. Besides the instructions ANT-V documents (`vsetvli`, `vle32`/`vse32`, `vsse32`, `vadd`, `vsub`, `vmul`, `vand`, `vminu`), they use `vmulhu.vv`/`.vx` (Barrett and Shoup multiplication), `vrgather.vv` and `vid.v` (periodic twiddle patterns of `kl_reuse`/`kl_lazy`), `vrsub.vx`/`.vi` and `vsrl.vi`, which are not in [ANT-V's supported instruction list](https://github.com/edge-group-polito/ANT-V/blob/main/doc/vector_extension.md).
 
 ## Methodology
 
-- **Counters.** `mcycle` and `minstret` (64-bit). The cost of reading them is measured at start-up and subtracted. `instret` counts instructions retired by the CV32E40X.
+- **Counters.** `mcycle` and `minstret` (64-bit). The cost of reading them is measured at start-up and subtracted. `instret` counts instructions retired by the core (a vector instruction counts as one).
 - **Repetitions.** Every measurement in the `kernel` and `*_total` rows is  repeated `BENCH_REPS` times and the minimum is reported. X-HEEP has no  caches, so the spread (printed in the `RES` lines) should be a few cycles.  The `*_step` rows are single runs, summed over the primes.
 - **Same inputs.**  Kernels use the same pseudo-random inputs (fixed seed) the same public key before every run.
 - **Correctness.** Every RVV output is compared element by element with the scalar output. 

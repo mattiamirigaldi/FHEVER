@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Scalar profile of SEAL-Embedded on X-HEEP's host core (CV32E40X), in
+# Scalar profile of SEAL-Embedded on X-HEEP's cve2 core (CV32E20), in
 # Verilator: where the cycles of one message go, for symmetric and asymmetric
 # encryption, split into encoding, sampling and encryption steps.
 #
@@ -25,10 +25,11 @@
 #             sw/SEAL_embedded/params/n<N>/ (SE_IFFT_TYPE 1, SE_NTT_TYPE 3,
 #             SE_DATA_LOAD_TYPE 1)
 #
-# Hardware: X-HEEP with the LOW Vicuna configuration (compact, VLEN 128),
-# which stays idle; its own work tree build/seal_bench_work/SCALAR, so it can
-# run next to profile_vectorized_se_encryption.sh. Simulations share the JOBS
-# limit with every other benchmark script on the machine.
+# Hardware: X-HEEP with the CVE2 configuration (scalar cve2 core, vector
+# extension off; see CONFIGS in common.sh), in its own work tree
+# build/seal_bench_work/CVE2, so it can run next to
+# profile_vectorized_se_encryption.sh. Simulations share the JOBS limit with
+# every other benchmark script on the machine.
 #
 # Usage:
 #   seal_embedded_profile.sh -n 1024 -v balanced
@@ -48,9 +49,8 @@
 #   --report-only DIR       only (re)write the summaries from a log folder
 #                           (build/seal_profile/<run>)
 #
-# Approximate simulation time (longest of the three jobs, about 0.45 M
-# simulated cycles per minute): N = 1024 about 30 min; N = 2048 about 1 h;
-# N = 4096 about 3.5 h (balanced) and 3 h (fast).
+# Simulation time grows with N: from tens of minutes (N = 1024) to hours
+# (N = 4096) for the longest of the three jobs.
 #
 # Logs: build/seal_profile/<date>/n<N>_<version>/<job>/{uart0,sim,fw_build}.log
 # Environment: CONDA_ENV, RISCV, VERILATOR, VERIBLE, WORK_DIR (see common.sh).
@@ -128,13 +128,13 @@ WORK_DIR="$(cd "$WORK_DIR" && pwd)"
 STATUS_FILE=$RUN_DIR/status.txt
 setup_env
 
-TREE=$WORK_DIR/SCALAR
-read -r VPROC VREG VPORT <<<"$(config_params LOW)"
+TREE=$WORK_DIR/CVE2
+read -r RV32VX VLEN <<<"$(config_params CVE2)"
 log "SEAL-Embedded scalar profile: N=\"$NS\" versions=\"$VERSIONS\" verify=$VERIFY JOBS=$JOBS"
 log "logs: $RUN_DIR"
 
 log "syncing $TREE, generating hardware (Verilator model: rebuilt only if needed)"
-if ! with_tree_lock "$TREE" prepare_tree "$TREE" "$VPROC" "$VREG" "$VPORT" \
+if ! with_tree_lock "$TREE" prepare_tree "$TREE" "$RV32VX" "$VLEN" \
         "$RUN_DIR/hw_build.log" "$REBUILD_HW"; then
     log "FAILED hardware build, see $RUN_DIR/hw_build.log"
     exit 1
@@ -146,7 +146,7 @@ build_job() {   # build_job <job> <n> <version> <dir>
     local sel flags
     sel=$(select_of "${JOB_SELECT[$1]}") || return 1
     flags="-DBENCH_SELECT=$sel -DBENCH_N=$2 -DBENCH_REPS=1 -DBENCH_ENCODE=0"
-    flags+=" -DBENCH_SCALAR_ONLY=1 -DBENCH_PROF_VERIFY=$VERIFY -DRVV_LMUL=1 -DRVV_MAX_VLEN=$VREG"
+    flags+=" -DBENCH_SCALAR_ONLY=1 -DBENCH_PROF_VERIFY=$VERIFY -DRVV_LMUL=1 -DRVV_MAX_VLEN=$VLEN"
     # -fdata-sections: lets the linker drop the precomputed tables a job does
     # not use (fast setting, N = 4096: the IFFT table alone is 64 KB)
     flags+=" -fdata-sections ${VERSION_FLAGS[$3]}"
@@ -178,7 +178,7 @@ for n in $NS; do
         {
             echo "date: $(date '+%Y-%m-%d %H:%M')"
             echo "repo: $(git -C "$REPO" rev-parse --short HEAD) + uncommitted changes (sha256 of diff: $(git -C "$REPO" diff HEAD | sha256sum | cut -c1-12))"
-            echo "hardware: X-HEEP, CV32E40X + Vicuna $VPROC/$VREG/$VPORT (idle), Verilator"
+            echo "hardware: X-HEEP, cve2 (CV32E20, RV32VX=$RV32VX), Verilator"
             echo "library flags: ${VERSION_FLAGS[$v]:-none (user_defines.h defaults)}"
         } >"$dir/meta.txt"
         for job in "${JOB_NAMES[@]}"; do

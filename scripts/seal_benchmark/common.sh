@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # =============================================================================
 # Shared code of the SEAL-Embedded benchmark scripts (sourced, not run):
-#   profile_vectorized_se_encryption.sh   vector (Vicuna) encryption + kernels
-#   seal_embedded_profile.sh               scalar profile of the library
+#   profile_vectorized_se_encryption.sh   vector (ANT-V) encryption + kernels
+#   seal_embedded_profile.sh               scalar profile of the library (CVE2)
 #
-# Provides: environment setup, Vicuna configuration presets, work trees with
+# Provides: environment setup, hardware configuration presets, work trees with
 # their Verilator model, firmware builds, simulations limited to JOBS at a
 # time (shared by every script running on the machine), logging.
 # =============================================================================
@@ -24,14 +24,19 @@ JOBS="${JOBS:-$(( $(nproc) > 3 ? $(nproc) - 2 : 1 ))}"
 SIM_TIMEOUT="${SIM_TIMEOUT:-}"
 
 # -----------------------------------------------------------------------------
-# Vicuna configurations: NAME  VPROC_CONFIG  VREG_W  VPORT_POLICY
-# Multiplier pipeline width follows from these (Vicuna config.mk):
-#   compact: 32 bit;  dual/triple: VREG_W/4 (few), VREG_W/2 (some), VREG_W (many)
+# Hardware configurations: NAME  RV32VX  VLEN   (make mcu-gen RV32VX=.. VLEN=..)
+#   CVE2               scalar cve2 core (CPU=cv32e20), vector extension off;
+#                      VLEN is not used
+#   LOW, MEDIUM, HIGH  ANT-V: cve2 with its vector extension, VLEN bits per
+#                      vector register. The 32 vector registers are mapped in
+#                      SRAM (32 x VLEN/8 bytes, `vrf` linker section of
+#                      configs/seal_embedded.hjson)
 # -----------------------------------------------------------------------------
 CONFIGS=(
-    "LOW     compact  128   some"
-    "MEDIUM  dual     512   few"
-    "HIGH    triple   2048  some"
+    "CVE2    0  128"
+    "LOW     1  128"
+    "MEDIUM  1  512"
+    "HIGH    1  2048"
 )
 
 # BENCH_SELECT mask of each job (see sw/applications/SEAL_embedded_rvv/bench_config.h)
@@ -57,12 +62,12 @@ declare -A SELECT=(
     [prof_sample_asym]=BENCH_SEL_PROF_SAMPLE_ASYM
 )
 
-# Prints "VPROC_CONFIG VREG_W VPORT_POLICY" of a preset, nothing if unknown.
+# Prints "RV32VX VLEN" of a preset, nothing if unknown.
 config_params() {   # config_params <NAME>
-    local c name vproc vreg vport
+    local c name rv32vx vlen
     for c in "${CONFIGS[@]}"; do
-        read -r name vproc vreg vport <<<"$c"
-        [[ "$name" == "$1" ]] && { echo "$vproc $vreg $vport"; return 0; }
+        read -r name rv32vx vlen <<<"$c"
+        [[ "$name" == "$1" ]] && { echo "$rv32vx $vlen"; return 0; }
     done
     return 1
 }
@@ -142,35 +147,37 @@ select_of() {   # select_of <job>
 }
 
 # -----------------------------------------------------------------------------
-# Work tree of one hardware configuration: copy of the repository (mcu-gen and
-# config-vicuna rewrite generated files, so configurations cannot share one
-# tree), hardware generated for it, Verilator model.
-#   prepare_tree <tree> <vproc> <vreg_w> <vport> <hw_log> <rebuild: 0|1>
+# Work tree of one hardware configuration: copy of the repository (mcu-gen
+# rewrites generated files, so configurations cannot share one tree),
+# hardware generated for it, Verilator model.
+#   prepare_tree <tree> <rv32vx> <vlen> <hw_log> <rebuild: 0|1>
 # The sources are always synced and mcu-gen always runs (it also writes the
 # linker script, from configs/seal_embedded.hjson). The Verilator model is
 # rebuilt if <rebuild> is 1, if it is missing, or if it was built for another
-# Vicuna configuration. Call it inside with_tree_lock.
+# configuration. Call it inside with_tree_lock.
 # -----------------------------------------------------------------------------
 prepare_tree() {
-    local tree=$1 vproc=$2 vreg=$3 vport=$4 hwlog=$5 rebuild=$6
-    local params="VPROC_CONFIG=$vproc VREG_W=$vreg VPORT_POLICY=$vport"
+    local tree=$1 rv32vx=$2 vlen=$3 hwlog=$4 rebuild=$5
+    local params="RV32VX=$rv32vx VLEN=$vlen"
     local bin=$tree/$SIM_REL/Vtestharness stamp=$tree/build/.seal_hw_params
     mkdir -p "$tree"
     rsync -a --delete --exclude '/build/' --exclude '/seal_bench_results/' \
         --exclude '/fpga_results/' --exclude '/scripts/seal_benchmark/output/' \
         "$REPO/" "$tree/" || return 1
     if [[ "$rebuild" != 1 && -x "$bin" && "$(cat "$stamp" 2>/dev/null)" == "$params" ]]; then
-        make -C "$tree" mcu-gen CPU=cv32e40x MEMORY_BANKS=16 X_EXT=1 $params >"$hwlog" 2>&1 || return 1
+        make -C "$tree" mcu-gen CPU=cv32e20 MEMORY_BANKS=16 $params >"$hwlog" 2>&1 || return 1
         echo "Verilator model reused ($params)" >>"$hwlog"
     else
         {
-            make -C "$tree" mcu-gen CPU=cv32e40x MEMORY_BANKS=16 X_EXT=1 $params &&
-            make -C "$tree" verilator-sim FUSESOC_PARAM="--X_EXT=1"
+            make -C "$tree" mcu-gen CPU=cv32e20 MEMORY_BANKS=16 $params &&
+            make -C "$tree" verilator-sim
         } >"$hwlog" 2>&1 || return 1
         [[ -x "$bin" ]] || return 1
         echo "$params" >"$stamp"
     fi
-    grep -q "VREG_W *= *$vreg;" "$tree/hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv"
+    # the generated package must carry the requested configuration
+    local pkg=$tree/hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv
+    grep -q "VLEN *= *$vlen;" "$pkg" && grep -q "RV32VX *= *1'b$rv32vx;" "$pkg"
 }
 
 # build_firmware <tree> <out_dir> <compiler flags> [SE_PARAMS_N]

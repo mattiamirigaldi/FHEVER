@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn SEAL_embedded_rvv UART logs into a markdown results table.
 
-Each log is the UART output of one run (one bitstream / Vicuna configuration).
+Each log is the UART output of one run (one bitstream / hardware configuration).
 The configuration is identified by the VLEN printed in every RES line.
 
 Usage:
@@ -44,7 +44,7 @@ GROUP_TITLES = OrderedDict(
 
 def parse(paths):
     """Returns {(vlen, lmul): {"rows": {(group, name, n): dict}}}: one run (one
-    table column) per Vicuna configuration and LMUL."""
+    table column) per hardware configuration and LMUL."""
     runs = OrderedDict()
     for path in paths:
         with open(path, errors="replace") as f:

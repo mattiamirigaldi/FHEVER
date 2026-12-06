@@ -3,7 +3,7 @@
  * @brief Measurement and reporting framework of the SEAL_embedded_rvv benchmark.
  *
  * Every benchmark produces one or more result rows. A row compares the scalar
- * SEAL-Embedded implementation against the RVV (Vicuna) implementation of the
+ * SEAL-Embedded implementation against the RVV implementation of the
  * same operation on the same inputs:
  *
  *   RES,<vlen>,<lmul>,<group>,<name>,<n>,<scalar_cyc>,<rvv_cyc>,
@@ -28,8 +28,8 @@
 typedef struct
 {
     uint64_t cycles;   /* clock cycles                                       */
-    uint64_t instret;  /* instructions retired by the host CPU (CV32E40X).
-                          A vector instruction offloaded to Vicuna counts as 1. */
+    uint64_t instret;  /* instructions retired by the CPU.
+                          A vector instruction counts as 1.                    */
 } bench_cnt_t;
 
 /* Reads both counters. Not inlined on purpose: it is called at every

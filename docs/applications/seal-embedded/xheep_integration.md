@@ -10,13 +10,13 @@ SEAL-embedded is built as part of the X-HEEP `sw/` CMake build:
 
 - Library sources live under `sw/SEAL_embedded/lib/`.
 - Application(s) and test suites live under `sw/applications/`.
-- Vectorized micro-kernels are provided as separate applications under `sw/applications/vv_*` for benchmarking individual basic blocks.
+- The vectorized kernels and their benchmark live in `sw/applications/SEAL_embedded_rvv/` (`kernels/` holds only RVV code).
 
 > `[PLACEHOLDER]` — add a short tree diagram of the directories actually used by the SEAL-embedded integration.
 
 ## Makefile / Toolchain Changes
 
-To compile for the vector extension (Vicuna coprocessor), the architecture string must be set to:
+To compile for the vector extension (ANT-V), the architecture string must be set to:
 
 ```makefile
 ARCH ?= rv32imczve32x_zicsr
@@ -32,42 +32,40 @@ ARCH ?= rv32imczve32x_zicsr
 | `zve32x` | Embedded vector extension (32-bit, 32-bit elements) |
 | `zicsr` | CSR access instructions |
 
-This `ARCH` value is what enables the compiler to emit RVV instructions that are executed by the Vicuna coprocessor.
+This `ARCH` value is what enables the compiler to emit RVV instructions that are executed by ANT-V's vector unit.
 
 > `[PLACEHOLDER]` — note the exact location (file/line) where `ARCH` is defined and whether it is overridden per project.
 
 ## Build and Simulation Flow
 
 ```bash
-# 1. Configure Vicuna
-make config-vicuna
+# 1. Generate the MCU with the cve2 core and 16 memory banks:
+#    RV32VX=1 enables ANT-V's vector extension (VLEN in bits), RV32VX=0 is the scalar cve2
+make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=512
 
-# 2. Generate the MCU with the CV32E40X core and 16 memory banks
-make mcu-gen CPU=cv32e40x MEMORY_BANKS=16
-
-# 3. Run Verilator with the X-extension enabled
-make verilator-sim JOBS=8 FUSESOC_PARAM="--X_EXT=1"
+# 2. Build the Verilator model
+make verilator-sim
 ```
 
-> The host core **must** be `cv32e40x` (not `cv32e40px`); see [CV-X-IF integration](../../coprocessors/vicuna/integration_cvxif.md#core-compatibility).
+> `RV32VX` and `VLEN` are used only with `CPU=cv32e20`. The benchmark scripts in `scripts/seal_benchmark/` run these steps for the presets CVE2 (scalar) and LOW / MEDIUM / HIGH (ANT-V).
 
 ## Scalar vs. Vector Project Structure
 
 Two implementation styles coexist:
 
-| Aspect | Scalar (reference) | Vector (Vicuna/RVV) |
+| Aspect | Scalar (reference) | Vector (ANT-V/RVV) |
 | --- | --- | --- |
 | Purpose | Golden/reference correctness | Accelerated execution |
-| Kernels | SEAL-embedded scalar functions | `vicuna_*` vector kernels |
-| Naming | original SEAL names / `profile_SEAL_*` harnesses | `vicuna_*` kernels + tests |
+| Kernels | SEAL-embedded scalar functions | `rvv_*` vector kernels |
+| Naming | original SEAL names / `profile_SEAL_*` harnesses | `rvv_` + name of the library function replaced |
 | Build flag | default `ARCH` | `ARCH ?= rv32imczve32x_zicsr` |
-| Source location | `sw/SEAL_embedded/lib/`, `sw/applications/SEAL_embedded/` | `sw/applications/vv_*` |
+| Source location | `sw/SEAL_embedded/lib/`, `sw/applications/SEAL_embedded/` | `sw/applications/SEAL_embedded_rvv/kernels/` |
 
 Both paths are exercised side by side in the benchmarks so that vector results can be checked against the scalar golden model.
 
 ### Kernel naming
 
-Vectorized kernels follow a `vicuna_*` naming convention (e.g. `vicuna_add_mod`, `vicuna_mul_mod`, `vicuna_neg_mod`, `vicuna_ntt_korn_lambiotte_shoup`, `vicuna_barrett_reduce_64input_32modulus`).
+Vectorized kernels are drop-in replacements named after the library function they replace, with an `rvv_` prefix (e.g. `rvv_poly_add_mod_inpl`, `rvv_poly_neg_mod_inpl`, `rvv_poly_mul_mod_inpl`, `rvv_ntt_inpl`, `rvv_ckks_encode_encrypt_sym`).
 
 > `[PLACEHOLDER]` — document the exact CMake targets/projects and any `target_link_libraries` changes needed to link the SEAL-embedded library into the vector applications.
 
@@ -79,7 +77,7 @@ The SEAL-embedded memory layout is defined in a dedicated configuration file (`c
 | --- | --- | --- | --- |
 | `code` | `0x0` | 64 KB | Instructions |
 | `data` | `0x10000` | 384 KB | Data / heap / stack |
-| `vrf` | `0x70000` | 64 KB | Vector register file region |
+| `vrf` | `0x70000` | 64 KB | ANT-V vector register file (32 × VLEN/8 bytes used) |
 
 The configuration uses 16 RAM banks (32 KB each). See [memory requirements](../../vector%20coprocessors/rvv_profiling.md#memory-requirements) for how this constrains the polynomial degree `N`.
 
@@ -88,6 +86,6 @@ The configuration uses 16 RAM banks (32 KB each). See [memory requirements](../.
 ## Related Documents
 
 - [SEAL-embedded architecture](architecture.md)
-- [Scalar profile (CV32E40X only)](scalar_profiling.md)
+- [Scalar profile (cve2)](scalar_profiling.md)
 - [RVV profiling](../../vector%20coprocessors/rvv_profiling.md)
-- [FPGA synthesis](../../coprocessors/vicuna/fpga_synthesis.md)
+- [FPGA implementation results](../../vector%20coprocessors/implementation/fpga/fpga_REPORT.md)

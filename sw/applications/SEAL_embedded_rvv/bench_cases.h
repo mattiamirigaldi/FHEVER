@@ -22,7 +22,7 @@ void bench_e2e_sym(size_t n, size_t nprimes);
 void bench_e2e_asym(size_t n, size_t nprimes);
 
 /* Times ckks_encode_base once (bench_e2e_sym.c). Encoding is scalar floating
-   point code, so it costs the same on every Vicuna configuration. */
+   point code, so it costs the same on every vector configuration. */
 void bench_encode(size_t n, size_t nprimes);
 
 /* Integer plaintext for the end-to-end benchmarks: encodes a message with

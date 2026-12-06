@@ -1,6 +1,6 @@
 /**
  * @file bench_profile.c
- * @brief Scalar profile of SEAL-Embedded on the host core (CV32E40X) alone:
+ * @brief Scalar profile of SEAL-Embedded on the scalar cve2 core alone:
  *        no vector instruction runs in this file. Used by
  *        scripts/seal_benchmark/seal_embedded_profile.sh.
  *

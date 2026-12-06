@@ -10,7 +10,7 @@
  *
  * Difference: kl_v1 loads a twiddle vector (W and the Shoup quotients W')
  * for every strip of VL butterflies, i.e. 6 words of memory traffic per
- * butterfly (U, V, W, W', R1, R2). On Vicuna, whose memory interface moves one
+ * butterfly (U, V, W, W', R1, R2). With a memory interface that moves one
  * 32-bit word per cycle, that is a floor of 6 cycles per butterfly. Here each
  * twiddle vector is obtained once and kept in registers (v28 = W, v0 = W')
  * for all strips that use it:

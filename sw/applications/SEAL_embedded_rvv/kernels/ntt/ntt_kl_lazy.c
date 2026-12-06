@@ -16,7 +16,7 @@
  *
  * and one final pass reduces [0,4q) -> [0,q). Per butterfly this needs 9
  * arithmetic vector instructions instead of 12, which matters where the ALU,
- * not memory, is the bottleneck (32-bit ALU pipelines: LOW, MEDIUM).
+ * not memory, is the bottleneck.
  *
  * The conditional subtraction uses no mask (see rvv.h): for x in [0,4q),
  *   x >= 2q ? x - 2q : x  =  min(x, x - 2q)   (unsigned)

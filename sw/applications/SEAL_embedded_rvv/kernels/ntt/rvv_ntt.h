@@ -87,8 +87,9 @@ void rvv_ntt_ct_inpl(const Parms *parms, const ZZ *ntt_roots, ZZ *vec);
 #define RVV_NTT_KL_REUSE 2
 #define RVV_NTT_KL_LAZY  3
 
-/* Default: kl_lazy, the fastest on LOW and MEDIUM. On HIGH (memory-bound)
-   kl_reuse is faster: build it with -DRVV_NTT=RVV_NTT_KL_REUSE. See README.md. */
+/* Default: kl_lazy (fewest arithmetic instructions). On a memory-bound
+   configuration kl_reuse can be faster: build it with
+   -DRVV_NTT=RVV_NTT_KL_REUSE. See README.md. */
 #ifndef RVV_NTT
 #define RVV_NTT RVV_NTT_KL_LAZY
 #endif

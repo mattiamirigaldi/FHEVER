@@ -23,7 +23,7 @@
 #define BENCH_SEL_NTT_FAST       (1u << 9)  /* kernel: rvv_ntt_inpl vs the library's
                                                fast NTT mode (scalar baseline)  */
 #define BENCH_SEL_ENCODE         (1u << 7)  /* ckks_encode_base only (scalar, the
-                                               same on every Vicuna configuration) */
+                                               same on every vector configuration) */
 
 #define BENCH_SEL_KERNELS (BENCH_SEL_POLY_ADD_MOD | BENCH_SEL_POLY_NEG_MOD | \
                            BENCH_SEL_POLY_MUL_MOD | BENCH_SEL_NTT_SHOUP | BENCH_SEL_NTT | \
@@ -41,7 +41,7 @@
 #define BENCH_SEL_NTT_VARIANTS   (BENCH_SEL_NTTV_KL_V1 | BENCH_SEL_NTTV_KL_REUSE | \
                                   BENCH_SEL_NTTV_KL_LAZY | BENCH_SEL_NTTV_CT)
 
-/* Scalar profile of the library on the host core alone (bench_profile.c),
+/* Scalar profile of the library on the scalar core (bench_profile.c),
    used by scripts/seal_benchmark/seal_embedded_profile.sh together with the
    end-to-end jobs built with BENCH_SCALAR_ONLY=1. No vector code runs. Not
    part of BENCH_SEL_ALL. */

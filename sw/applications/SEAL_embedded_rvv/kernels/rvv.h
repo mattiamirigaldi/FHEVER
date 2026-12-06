@@ -1,7 +1,7 @@
 /**
  * @file rvv.h
  * @brief RVV (RISC-V Vector) implementations of the SEAL-Embedded encryption
- *        primitives, for the Vicuna coprocessor.
+ *        primitives (RVV 1.0, Zve32x subset).
  *
  * Each function is a drop-in replacement of the SEAL-Embedded scalar function
  * named in its comment and produces bit-identical results.
@@ -28,14 +28,14 @@
  * Register grouping (LMUL)
  * ---------------------------------------------------------------------------
  * Larger LMUL processes more elements per instruction, which amortises the
- * scalar loop overhead and the per-instruction offload cost of the X-IF
- * interface. The kernels use vector register groups v4, v8, ..., v28, so LMUL
- * can be 1, 2 or 4.
+ * scalar loop overhead and the fixed cost of each vector instruction (issue
+ * and start-up latency). The kernels use vector register groups v4, v8, ...,
+ * v28, so LMUL can be 1, 2 or 4.
  *
- * No masked instructions: in Vicuna with VREG_W=128 (LOW configuration),
- * masked operations (v0.t) give wrong results when LMUL > 1 (observed in RTL
- * simulation; LMUL=1 and VREG_W=512 are correct). The kernels therefore use
- * mask-free equivalents based on unsigned minimum, valid for q < 2^31:
+ * No masked instructions (v0.t), so that the kernels do not depend on the
+ * mask support of the vector unit (ANT-V supports masks only partially).
+ * The kernels use mask-free equivalents based on unsigned minimum, valid for
+ * q < 2^31:
  *   x mod q, x < 2q      ->  min(x, x - q)
  *   (u - t) mod q        ->  min(d, d + q),  d = u - t
  *   carry of s = a + b   ->  min(a - min(s, a), 1)
@@ -55,7 +55,7 @@
 
 /* Largest VLEN the kernels support: sizes the static twiddle-pattern buffers
    of ntt/ntt_kl.c (2 x VLEN/32 x LMUL words). Set it to the VLEN of the target
-   (the benchmark script passes -DRVV_MAX_VLEN=<VREG_W>) so that no memory is
+   (the benchmark script passes -DRVV_MAX_VLEN=<VLEN>) so that no memory is
    wasted; rvv_ntt_kl_inpl() checks it at run time. */
 #ifndef RVV_MAX_VLEN
 #define RVV_MAX_VLEN  4096

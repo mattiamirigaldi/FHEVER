@@ -20,7 +20,7 @@
  * (tt = 2, 1) each vector instruction processes only 1-2 elements, whatever
  * VLEN and LMUL are. Comparing the two shows how much that costs.
  *
- * Ported from vicuna_ntt_ct() (sw/applications/vv_ntt_ct/cve2_ntt_ct.c) with
+ * Ported from an earlier vectorized Cooley-Tukey NTT test application with
  * three changes: no masked instructions (see rvv.h), register groups that work
  * for LMUL 1/2/4, and u - t computed directly instead of u + (-t).
  */

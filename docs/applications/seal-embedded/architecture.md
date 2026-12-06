@@ -78,6 +78,5 @@ Reduces a wide (64-bit) intermediate product modulo a 32-bit modulus using the B
 ## Related Documents
 
 - [X-HEEP integration](xheep_integration.md)
-- [Scalar profile (CV32E40X only)](scalar_profiling.md)
+- [Scalar profile (cve2)](scalar_profiling.md)
 - [RVV profiling](../../vector%20coprocessors/rvv_profiling.md)
-- [Vicuna CV-X-IF integration](../../coprocessors/vicuna/integration_cvxif.md)

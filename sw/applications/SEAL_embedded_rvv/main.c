@@ -1,6 +1,6 @@
 /**
  * @file main.c
- * @brief SEAL_embedded_rvv: benchmark of the RVV (Vicuna) implementation of
+ * @brief SEAL_embedded_rvv: benchmark of the RVV implementation of
  *        SEAL-Embedded's CKKS encryption against the scalar library.
  *
  * What runs is set in bench_config.h. See README.md for the build/run flow and
