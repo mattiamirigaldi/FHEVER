@@ -134,8 +134,8 @@ static void report_ntt_memory(size_t n)
     bench_report_mem("ntt_oneshot", n, w, 0, 0);                 /* roots                  */
     bench_report_mem("ntt_fast", n, (uint32_t)(n * sizeof(MUMO)), 0, 0); /* (root, quotient) */
     bench_report_mem("rvv_ntt_ct", n, w, 0, 0);                  /* roots                  */
-    bench_report_mem("rvv_ntt_kl_v1", n, 2 * w, w,               /* roots + Shoup, tmp     */
-                     (uint32_t)rvv_ntt_kl_v1_static_bytes());    /* twiddle patterns       */
+    bench_report_mem("rvv_ntt_kl", n, 2 * w, w,               /* roots + Shoup, tmp     */
+                     (uint32_t)rvv_ntt_kl_static_bytes());    /* twiddle patterns       */
     bench_report_mem("rvv_ntt_kl_reuse", n, 2 * w, w, 0);        /* roots + Shoup, tmp     */
     bench_report_mem("rvv_ntt_kl_lazy", n, 2 * w, w, 0);         /* roots + Shoup, tmp     */
 }
@@ -164,7 +164,7 @@ static void case_ntt_variants(size_t n, const Parms *parms, const ZZ *roots, con
         bool ok = fast_ok & bench_check("ntt variant " name, ref, a, n);                     \
         bench_report("ntt", name, n, &ms, &mr, ok ? BENCH_PASS : BENCH_FAIL);                \
     }
-    NTT_VARIANT(BENCH_SEL_NTTV_KL_V1, "kl_v1", rvv_ntt_kl_v1_inpl(parms, roots, shoup, a, tmp))
+    NTT_VARIANT(BENCH_SEL_NTTV_KL_V1, "kl_v1", rvv_ntt_kl_inpl(parms, roots, shoup, a, tmp))
     NTT_VARIANT(BENCH_SEL_NTTV_KL_REUSE, "kl_reuse", rvv_ntt_kl_reuse_inpl(parms, roots, shoup, a, tmp))
     NTT_VARIANT(BENCH_SEL_NTTV_KL_LAZY, "kl_lazy", rvv_ntt_kl_lazy_inpl(parms, roots, shoup, a, tmp))
     NTT_VARIANT(BENCH_SEL_NTTV_CT, "ct", rvv_ntt_ct_inpl(parms, roots, a))

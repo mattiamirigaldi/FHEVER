@@ -77,7 +77,7 @@ NTT_VARIANTS = [
      ["ntt_roots_initialize", "get_ntt_root"]),
     ("rvv_ntt", "Vector KL + Shoup (`rvv_ntt_inpl`, before kernels/ntt/)", ["rvv_ntt_inpl", "rvv_copy"],
      ["ntt_roots_initialize", "get_ntt_root", "rvv_ntt_shoup_table"]),
-    ("rvv_ntt_kl_v1", "Vector KL, twiddles reloaded (`kl_v1`)", ["rvv_ntt_kl_v1_inpl", "rvv_ntt_copy"],
+    ("rvv_ntt_kl", "Vector KL, twiddles reloaded (`kl_v1`)", ["rvv_ntt_kl_inpl", "rvv_ntt_copy"],
      ["ntt_roots_initialize", "get_ntt_root", "rvv_ntt_shoup_table"]),
     ("rvv_ntt_kl_reuse", "Vector KL, twiddles in registers (`kl_reuse`)",
      ["rvv_ntt_kl_reuse_inpl", "rvv_ntt_copy"],
@@ -149,7 +149,7 @@ def mem_table(mem, code, labels):
                   (fmt_int(c_gen) if c_gen else "–") if code else "–"]
         out.append(f"| {label} | " + " | ".join(cells) + " |")
     # static memory of the vector KL NTT per configuration and LMUL
-    st = {(k[0], k[1]): mem[k][2] for k in mem if k[2] in ("rvv_ntt", "rvv_ntt_kl_v1")}
+    st = {(k[0], k[1]): mem[k][2] for k in mem if k[2] in ("rvv_ntt", "rvv_ntt_kl")}
     if st and any(st.values()):
         vlens = sorted({k[0] for k in st}); lmuls = sorted({k[1] for k in st})
         out += ["", "Static twiddle-pattern buffers of `kl_v1` (bytes, 2 × VLEN/32 × LMUL words):", "",

@@ -80,9 +80,9 @@ No instruction uses masks: conditional subtractions are computed as an unsigned 
 
 ## Memory Requirements
 
-- N = 1024, 2048 and 4096 run with all buffers on the 256 KiB heap (code, data and stack in the remaining SRAM).
+- N = 1024, 2048 and 4096 run with all buffers on the 224 KiB heap (`heap_size: 0x38000` in `configs/seal_embedded.hjson`; code, data and stack in the remaining SRAM). The largest use is 224,380 B, by a vector job at N = 4096.
 - N = 8192 and 16384 were not run in this benchmark; they were previously reported to run out of the 512 KiB of on-chip memory.
-- Vicuna keeps its vector registers in its own register file; the `vrf` linker section (64 KiB at `0x70000`) is only used by the earlier CVE2-V design.
+- Vicuna keeps its vector registers in its own register file, not in memory.
 
 ## Results
 
@@ -410,6 +410,5 @@ With `kl_v1`: LOW → LMUL = 4, MEDIUM → LMUL = 4, HIGH → LMUL = 2.
 - [SEAL-embedded architecture](../applications/seal-embedded/architecture.md)
 - [X-HEEP integration](../applications/seal-embedded/xheep_integration.md)
 - [SEAL_embedded_rvv benchmark](../../sw/applications/SEAL_embedded_rvv/README.md)
-- [FPGA synthesis](implementation/fpga/fpga_synthesis.md)
 - [FPGA implementation results](implementation/fpga/fpga_REPORT.md)
 - [ASIC implementation results](implementation/asic/asic_REPORT.md)

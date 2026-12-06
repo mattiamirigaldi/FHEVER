@@ -9,7 +9,7 @@
  *
  *  variant      file             algorithm                     multiply  reduction  memory (besides vec)
  *  ----------   --------------   ---------------------------   --------  ---------  --------------------
- *  kl_v1        ntt_kl_v1.c      constant geometry (KL)        Shoup     full       roots, Shoup, tmp (12N B)
+ *  kl_v1        ntt_kl.c      constant geometry (KL)        Shoup     full       roots, Shoup, tmp (12N B)
  *                                twiddles reloaded per strip;               + 2 static pattern buffers
  *                                periodic patterns built by
  *                                a scalar loop
@@ -54,14 +54,14 @@ void rvv_ntt_copy(ZZ *dst, const ZZ *src, size_t n);
  *   tmp        scratch buffer of n words (KL is out of place: ping-pong)
  * ------------------------------------------------------------------------- */
 
-/* ntt_kl_v1.c: twiddle vector reloaded for every strip (6 words of memory
+/* ntt_kl.c: twiddle vector reloaded for every strip (6 words of memory
    traffic per butterfly); for stages with m < VLMAX the periodic twiddle
    pattern is built once per stage by a scalar loop into static buffers. */
-void rvv_ntt_kl_v1_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *vec,
+void rvv_ntt_kl_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *vec,
                         ZZ *tmp);
 
-/* Bytes of static memory (the two pattern buffers) used by rvv_ntt_kl_v1_inpl(). */
-size_t rvv_ntt_kl_v1_static_bytes(void);
+/* Bytes of static memory (the two pattern buffers) used by rvv_ntt_kl_inpl(). */
+size_t rvv_ntt_kl_static_bytes(void);
 
 /* ntt_kl_reuse.c: each twiddle vector is loaded (or, for m < VLMAX, built
    with vid/vand/vrgather) once and kept in registers for every strip that
@@ -83,7 +83,7 @@ void rvv_ntt_ct_inpl(const Parms *parms, const ZZ *ntt_roots, ZZ *vec);
 /* ---------------------------------------------------------------------------
  * NTT used by the encryption: rvv_ntt_inpl(parms, roots, shoup, vec, tmp)
  * ------------------------------------------------------------------------- */
-#define RVV_NTT_KL_V1    1
+#define RVV_NTT_KL    1
 #define RVV_NTT_KL_REUSE 2
 #define RVV_NTT_KL_LAZY  3
 
@@ -93,8 +93,8 @@ void rvv_ntt_ct_inpl(const Parms *parms, const ZZ *ntt_roots, ZZ *vec);
 #define RVV_NTT RVV_NTT_KL_LAZY
 #endif
 
-#if RVV_NTT == RVV_NTT_KL_V1
-#define rvv_ntt_inpl     rvv_ntt_kl_v1_inpl
+#if RVV_NTT == RVV_NTT_KL
+#define rvv_ntt_inpl     rvv_ntt_kl_inpl
 #define RVV_NTT_NAME     "kl_v1"
 #elif RVV_NTT == RVV_NTT_KL_REUSE
 #define rvv_ntt_inpl     rvv_ntt_kl_reuse_inpl
@@ -103,7 +103,7 @@ void rvv_ntt_ct_inpl(const Parms *parms, const ZZ *ntt_roots, ZZ *vec);
 #define rvv_ntt_inpl     rvv_ntt_kl_lazy_inpl
 #define RVV_NTT_NAME     "kl_lazy"
 #else
-#error "RVV_NTT must be RVV_NTT_KL_V1, RVV_NTT_KL_REUSE or RVV_NTT_KL_LAZY"
+#error "RVV_NTT must be RVV_NTT_KL, RVV_NTT_KL_REUSE or RVV_NTT_KL_LAZY"
 #endif
 
 #endif /* RVV_NTT_H */

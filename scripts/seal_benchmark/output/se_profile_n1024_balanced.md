@@ -3,8 +3,8 @@
 One message encoded and encrypted on X-HEEP's CV32E40X alone (RV32IM, no FPU: the encoding's doubles run in soft-float). N = 1024, 1 prime. Cycles from `mcycle`, exact (no caches).
 
 - **Version:** balanced: library defaults: IFFT roots computed on the fly (soft-float sin/cos), NTT roots computed once per prime ("one-shot", Barrett butterflies), index map computed once
-- **Date:** 2026-12-04 16:20
-- **Repo:** 3e18cce + uncommitted changes (sha256 of diff: f7684c969462)
+- **Date:** 2026-12-04 17:38
+- **Repo:** 3e18cce + uncommitted changes (sha256 of diff: dfd95b48bb31)
 - **Hardware:** X-HEEP, CV32E40X + Vicuna compact/128/some (idle), Verilator
 - **Library flags:** none (user_defines.h defaults)
 - **Peak heap use:** 44,620 of 229,376 bytes
@@ -13,8 +13,8 @@ One message encoded and encrypted on X-HEEP's CV32E40X alone (RV32IM, no FPU: th
 
 | Flow | Total | Encoding | of which IFFT | Sampling | Encryption | of which NTT | NTT / encryption | Speed-up if NTT took 0 | Speed-up if encryption took 0 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Symmetric | 24.22 M | 76.7 % | 74.8 % | 17.9 % | 5.4 % | 3.9 % | 73.1 % | 1.04× | 1.06× |
-| Asymmetric | 27.11 M | 68.5 % | 66.8 % | 24.7 % | 6.8 % | 5.3 % | 77.5 % | 1.06× | 1.07× |
+| Symmetric | 24.46 M | 76.9 % | 75.0 % | 17.7 % | 5.3 % | 3.9 % | 73.1 % | 1.04× | 1.06× |
+| Asymmetric | 27.36 M | 68.8 % | 67.1 % | 24.5 % | 6.7 % | 5.2 % | 77.1 % | 1.05× | 1.07× |
 
 Encryption = `ckks_encode_encrypt_*` over all primes, without the sampling of `a` (symmetric), which is counted as sampling. NTT = every forward NTT of every prime (symmetric: `ntt(s)`, `ntt(m+e)`; asymmetric: `ntt(u)`, `ntt(e1)`, `ntt(m+e0)`). The last two columns bound what accelerating only the NTT, or the whole encryption, can gain on the full message.
 
@@ -22,21 +22,21 @@ Encryption = `ckks_encode_encrypt_*` over all primes, without the sampling of `a
 
 | Component | Symmetric | % | Asymmetric | % |
 |---|---:|---:|---:|---:|
-| Encoding: IFFT | 18,113,469 | 74.8 % | 18,113,469 | 66.8 % |
-| Encoding: other | 457,204 | 1.9 % | 457,204 | 1.7 % |
-| Sampling (PRNG) | 4,341,916 | 17.9 % | 6,692,634 | 24.7 % |
-| Encryption: NTT | 955,584 | 3.9 % | 1,433,242 | 5.3 % |
-| Encryption: other | 351,907 | 1.5 % | 415,409 | 1.5 % |
-| **Total** | **24,220,080** | 100 % | **27,111,958** | 100 % |
+| Encoding: IFFT | 18,352,933 | 75.0 % | 18,352,933 | 67.1 % |
+| Encoding: other | 461,561 | 1.9 % | 461,561 | 1.7 % |
+| Sampling (PRNG) | 4,341,916 | 17.7 % | 6,713,891 | 24.5 % |
+| Encryption: NTT | 955,584 | 3.9 % | 1,411,319 | 5.2 % |
+| Encryption: other | 351,907 | 1.4 % | 418,548 | 1.5 % |
+| **Total** | **24,463,901** | 100 % | **27,358,252** | 100 % |
 
 ## Encoding: `ckks_encode_base` step by step
 
 | Step | Cycles | % of encoding |
 |---|---:|---:|
-| place_values | 77,983 | 0.4 % |
-| ifft | 18,113,469 | 97.5 % |
-| scale_round | 379,221 | 2.0 % |
-| **total** | **18,570,673** | 100 % |
+| place_values | 77,229 | 0.4 % |
+| ifft | 18,352,933 | 97.5 % |
+| scale_round | 384,332 | 2.0 % |
+| **total** | **18,814,494** | 100 % |
 
 ## Sampling (once per message, before the per-prime encryption)
 
@@ -44,11 +44,11 @@ Encryption = `ckks_encode_encrypt_*` over all primes, without the sampling of `a
 |---|---:|
 | `ckks_sym_init` (two PRNG resets, e by CBD added to the plaintext) | 3,074,413 |
 | `sample_poly_uniform` (a, every prime; inside the encryption) | 1,267,503 |
-| `ckks_asym_init`: prng_randomize_reset | 405 |
-| `ckks_asym_init`: u (ternary) | 559,405 |
-| `ckks_asym_init`: e0 (cbd) added to pt | 3,073,580 |
-| `ckks_asym_init`: e1 (cbd) | 3,059,244 |
-| **`ckks_asym_init`** | **6,692,634** |
+| `ckks_asym_init`: prng_randomize_reset | 403 |
+| `ckks_asym_init`: u (ternary) | 561,082 |
+| `ckks_asym_init`: e0 (cbd) added to pt | 3,082,347 |
+| `ckks_asym_init`: e1 (cbd) | 3,070,059 |
+| **`ckks_asym_init`** | **6,713,891** |
 
 ## Encryption: `ckks_encode_encrypt_sym` step by step (summed over the primes)
 
@@ -70,25 +70,23 @@ Encryption = `ckks_encode_encrypt_*` over all primes, without the sampling of `a
 
 | Step | Cycles | % of the encryption call |
 |---|---:|---:|
-| `expand_poly_ternary(u)` | 23,572 | 1.3 % |
-| `ntt_roots_initialize` | 70,682 | 3.8 % |
-| `ntt(u)` | 478,046 | 25.9 % |
-| `poly_mul_mod(pk1*u)` | 52,234 | 2.8 % |
-| `poly_mul_mod(pk0*u)` | 52,234 | 2.8 % |
-| `reduce_set_e_small` | 12,298 | 0.7 % |
-| `ntt(e1)` | 477,658 | 25.8 % |
+| `expand_poly_ternary(u)` | 22,550 | 1.2 % |
+| `ntt_roots_initialize` | 71,703 | 3.9 % |
+| `ntt(u)` | 470,589 | 25.7 % |
+| `poly_mul_mod(pk1*u)` | 52,234 | 2.9 % |
+| `poly_mul_mod(pk0*u)` | 52,234 | 2.9 % |
+| `reduce_set_e_small` | 14,919 | 0.8 % |
+| `ntt(e1)` | 470,395 | 25.7 % |
 | `poly_add_mod(c1)` | 22,540 | 1.2 % |
-| `reduce_set_pte` | 161,313 | 8.7 % |
-| `ntt(m+e0)` | 477,538 | 25.8 % |
+| `reduce_set_pte` | 158,758 | 8.7 % |
+| `ntt(m+e0)` | 470,335 | 25.7 % |
 | `poly_add_mod(c0)` | 22,540 | 1.2 % |
-| sum of the steps | 1,850,655 | 100.1 % |
-| **`ckks_encode_encrypt_asym` (library call)** | **1,848,651** | 100 % |
+| sum of the steps | 1,828,797 | 99.9 % |
+| **`ckks_encode_encrypt_asym` (library call)** | **1,829,867** | 100 % |
 
 ## Checks
 
 - asym_total: PASS
-- prof_sample_asym: PASS
-- prof_encode: PASS
 - sym_total: PASS
 
 Generated by `sw/applications/SEAL_embedded_rvv/scripts/profile_to_md.py`.

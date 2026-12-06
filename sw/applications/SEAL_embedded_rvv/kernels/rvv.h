@@ -54,9 +54,9 @@
 #define RVV_E32 "e32, m" RVV_STR(RVV_LMUL)
 
 /* Largest VLEN the kernels support: sizes the static twiddle-pattern buffers
-   of ntt/ntt_kl_v1.c (2 x VLEN/32 x LMUL words). Set it to the VLEN of the target
+   of ntt/ntt_kl.c (2 x VLEN/32 x LMUL words). Set it to the VLEN of the target
    (the benchmark script passes -DRVV_MAX_VLEN=<VREG_W>) so that no memory is
-   wasted; rvv_ntt_kl_v1_inpl() checks it at run time. */
+   wasted; rvv_ntt_kl_inpl() checks it at run time. */
 #ifndef RVV_MAX_VLEN
 #define RVV_MAX_VLEN  4096
 #endif

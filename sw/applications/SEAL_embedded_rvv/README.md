@@ -4,7 +4,7 @@ This application measures how much faster CKKS encryption in [SEAL-Embedded](../
 
 For every operation it runs the **scalar** SEAL-Embedded code and the **RVV** code on the same inputs, checks that the outputs are **bit-identical**, and reports cycles, retired instructions and speedup.
 
-Only encryption is vectorized. Encoding (`ckks_encode_base`) uses floating point and cannot be vectorized by Vicuna since it does not have a floating point unit. 
+Only encryption is vectorized. Encoding (`ckks_encode_base`) uses floating point and cannot be vectorized by Vicuna since in this configuration not used a floating point unit. 
 The encoding cost is reported for reference.
 
 This folder is the prototype of a vectorized SEAL-Embedded library: the `kernels/` folder contains only RVV code and is meant to move into the library once it is stable.
@@ -27,8 +27,6 @@ This folder is the prototype of a vectorized SEAL-Embedded library: the `kernels
 | `bench_e2e_sym.c`, `bench_e2e_asym.c` | whole-function benchmarks with per-step breakdown |
 | `scalar_ref.c` | scalar references: out-of-line wrappers of the `static inline` library functions (see Methodology), and the library's fast-mode NTT (`ntt_lazy_inpl`, compiled by the library only with `SE_NTT_TYPE 3`, copied unchanged) |
 | `bench_profile.c` | scalar-only profile of the steps no other benchmark times: encoding steps (IFFT) and sampling (see below) |
-| `scripts/bench_to_md.py` | turns UART logs into the results table of this README |
-| `scripts/profile_to_md.py` | summary of one scalar profile run (one N, one library version): shares, per-step tables and SVG pie charts (used by `scripts/seal_benchmark/seal_embedded_profile.sh`) |
 
 ## What is measured
 
@@ -83,7 +81,7 @@ Select what runs with `COMPILER_FLAGS` (several `-D` flags are allowed).
 | `BENCH_REPS` | 3 | repetitions per measurement (minimum is reported) |
 | `BENCH_ENCODE` | 1 | 1: encode a real message (and time it once); 0: random integer plaintext, use in Verilator |
 | `RVV_LMUL` | 4 | register grouping used by the kernels: 1, 2 or 4 |
-| `RVV_NTT` | see `kernels/ntt/rvv_ntt.h` | NTT used by the encryption: `RVV_NTT_KL_V1`, `RVV_NTT_KL_REUSE`, `RVV_NTT_KL_LAZY` |
+| `RVV_NTT` | see `kernels/ntt/rvv_ntt.h` | NTT used by the encryption: `RVV_NTT_KL`, `RVV_NTT_KL_REUSE`, `RVV_NTT_KL_LAZY` |
 | `RVV_MAX_VLEN` | 4096 | largest VLEN supported; sizes the static twiddle-pattern buffers of `rvv_ntt_inpl` (the benchmark script sets it to the configuration's VLEN) |
 
 The run ends with a summary table and `BENCH PASSED` / `BENCH FAILED`; the program's exit code is 1 if any row failed.
@@ -130,16 +128,7 @@ Vector loads and stores therefore move one 32-bit element per cycle regardless o
 - **Shoup table.** The RVV NTT uses Shoup multiplication, which needs one precomputed value per twiddle factor. Like a constant table, it is computed once per prime (`rvv_ntt_shoup_table`) and passed to the RVV functions. Its cost is reported separately (`setup` row) and is not part of the encryption totals or speedups.
 - **Sampling of `a`.** Symmetric encryption samples a fresh uniform polynomial `a` with SHAKE-256 (scalar code, in both versions). It must be fresh for every encryption, otherwise two ciphertexts under the same key leak the difference of their messages, so it stays in the `ckks_encode_encrypt_sym` total. `encrypt_sym_excl_sampling` shows the same total without it, i.e. the part the vector unit can accelerate.
 
-## Results
-
-<!-- BENCH_RESULTS_BEGIN -->
-Not measured yet.
-<!-- BENCH_RESULTS_END -->
-
 ## Known limitations
 
 - **Code memory.** `ram0` (code) is 64 KB and the app uses about 62 KB.
-  Adding kernels will require larger code region in `sw/linker/link.ld.tpl`.
 - **N.** 8192 and 16384 do not fit in X-HEEP's 512 KB of SRAM.
-- **Library settings.** The RVV functions require `SE_NTT_TYPE` 1 or 2 (plain  roots table) and, for symmetric encryption, `SE_SK_TYPE` 2. 
-  Other settings stop the build with an `#error`.

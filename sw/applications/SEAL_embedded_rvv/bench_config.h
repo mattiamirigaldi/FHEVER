@@ -34,7 +34,7 @@
 /* NTT variants (kernels/ntt/), each against the library's fast scalar NTT.
    Not part of BENCH_SEL_ALL, to keep the default firmware within the 64 KiB
    code memory; select them explicitly (script job "ntt_variants"). */
-#define BENCH_SEL_NTTV_KL_V1     (1u << 10) /* ntt/ntt_kl_v1.c                   */
+#define BENCH_SEL_NTTV_KL_V1     (1u << 10) /* ntt/ntt_kl.c                   */
 #define BENCH_SEL_NTTV_KL_REUSE  (1u << 11) /* ntt/ntt_kl_reuse.c                */
 #define BENCH_SEL_NTTV_KL_LAZY   (1u << 12) /* ntt/ntt_kl_lazy.c                 */
 #define BENCH_SEL_NTTV_CT        (1u << 13) /* ntt/ntt_ct.c                      */

@@ -3,7 +3,7 @@
  * @brief Negacyclic forward NTT, constant geometry, twiddles reused from
  *        registers (kl_reuse): rvv_ntt_kl_reuse_inpl(). See rvv_ntt.h.
  *
- * Same algorithm and arithmetic as kl_v1 (ntt_kl_v1.c): for every stage
+ * Same algorithm and arithmetic as kl_v1 (ntt_kl.c): for every stage
  * m = 1, 2, ..., n/2 and j in [0, n/2)
  *     w = roots[m + (j mod m)],  t = x[j + n/2] * w mod q  (Shoup)
  *     y[2j] = x[j] + t mod q,    y[2j+1] = x[j] - t mod q

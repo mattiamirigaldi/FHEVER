@@ -1,7 +1,7 @@
 /**
- * @file ntt_kl_v1.c
- * @brief Negacyclic forward NTT, constant geometry, first version (kl_v1):
- *        rvv_ntt_kl_v1_inpl(). See rvv_ntt.h and README.md.
+ * @file ntt_kl.c
+ * @brief Negacyclic forward NTT, constant geometry, first version :
+ *        rvv_ntt_kl_inpl(). See rvv_ntt.h and README.md.
  *
  * Algorithm: constant-geometry (Korn-Lambiotte / Pease) Cooley-Tukey NTT.
  * Every stage reads the two halves of the input with unit stride and writes
@@ -43,9 +43,9 @@
 static ZZ s_w_pat[RVV_MAX_VLMAX];
 static ZZ s_ws_pat[RVV_MAX_VLMAX];
 
-size_t rvv_ntt_kl_v1_static_bytes(void) { return sizeof(s_w_pat) + sizeof(s_ws_pat); }
+size_t rvv_ntt_kl_static_bytes(void) { return sizeof(s_w_pat) + sizeof(s_ws_pat); }
 
-void rvv_ntt_kl_v1_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *vec,
+void rvv_ntt_kl_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *vec,
                         ZZ *tmp)
 {
     se_assert(parms && parms->curr_modulus && ntt_roots && ntt_shoup && vec && tmp);
