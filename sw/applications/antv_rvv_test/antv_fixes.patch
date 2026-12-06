@@ -1,0 +1,123 @@
+Candidate fixes for ANT-V rev 6981616 (hw/vendor/edge_group_polito_antv), found
+with antv_rvv_test. Not applied. Apply from hw/vendor/edge_group_polito_antv
+with: patch -p1 < <this file>
+
+1. cve2_decoder.sv, OPCODE_STORE_V: set up the address adder for every store,
+   as OPCODE_LOAD_V does, not only for unit-stride stores (vsse32.v).
+2. cve2_decoder.sv: vadd.vi, vand.vi, vor.vi, vxor.vi take the sign-extended
+   simm5 (IMM_A_V, like vmv.v.i) instead of the zero-extended IMM_A_Z.
+3. cve2_id_stage.sv: replicate the multiplier operands by vsew only for vector
+   instructions, so scalar mul/div do not depend on vtype.
+4. cve2_id_stage.sv: swap the ALU operands of vector subtractions, so that
+   vsub computes vs2 - vs1 / vs2 - rs1 (also applies to the custom xvsub).
+5. cve2_id_stage.sv: vsetvli rd, x0 (rd != x0) uses AVL = ~0, i.e. vl = VLMAX
+   (the decoder's vl_max_o is not connected in cve2_core.sv).
+
+diff -ru a/rtl/cve2_decoder.sv b/rtl/cve2_decoder.sv
+--- a/rtl/cve2_decoder.sv
++++ b/rtl/cve2_decoder.sv
+@@ -1740,11 +1740,10 @@
+ 
+       OPCODE_STORE_V: begin
+         if (RV32VX) begin
+-          if (instr[31:26] == 6'b000000) begin
+-            alu_op_b_mux_sel_o = OP_B_REG_B;
+-            alu_op_a_mux_sel_o = OP_A_FWD;
+-            alu_operator_o = ALU_ADD;
+-          end
++          // same address generation as OPCODE_LOAD_V: unit-stride and strided
++          alu_op_b_mux_sel_o = OP_B_REG_B;
++          alu_op_a_mux_sel_o = OP_A_FWD;
++          alu_operator_o = ALU_ADD;
+         end
+       end
+ 
+@@ -1803,7 +1802,7 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o = ALU_ADD;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b00_0010, 3'b000}: begin    // vsub.vv
+                 //alu_op_a_mux_sel_o = OP_A_VREG;
+@@ -1830,7 +1829,7 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o     = ALU_AND;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b00_1010, 3'b000}: begin    // vor.vv
+                 //alu_op_a_mux_sel_o = OP_A_VREG;
+@@ -1846,7 +1845,7 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o     = ALU_OR;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b00_1011, 3'b000}: begin    // vxor.vv
+                 //alu_op_a_mux_sel_o = OP_A_VREG;
+@@ -1862,7 +1861,7 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o     = ALU_XOR;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               // MAX
+               {6'b00_0100, 3'b000}: begin    // vminu.vv
+diff -ru a/rtl/cve2_id_stage.sv b/rtl/cve2_id_stage.sv
+--- a/rtl/cve2_id_stage.sv
++++ b/rtl/cve2_id_stage.sv
+@@ -557,9 +557,11 @@
+         OP_A_VREG:  opa_mult_src = vrf_rdata_a_i;
+         default:    opa_mult_src = rf_rdata_a_fwd;
+       endcase
+-      unique case ({vsew_i})
+-        {VSEW_8}:  alu_operand_a_mult = {4{opa_mult_src[7:0]}};
+-        {VSEW_16}: alu_operand_a_mult = {2{opa_mult_src[15:0]}};
++      // replicate the scalar operand only for vector instructions: scalar
++      // mul/div must not depend on vtype
++      unique casez ({varith_op, vsew_i})
++        {1'b1, VSEW_8}:  alu_operand_a_mult = {4{opa_mult_src[7:0]}};
++        {1'b1, VSEW_16}: alu_operand_a_mult = {2{opa_mult_src[15:0]}};
+         default:         alu_operand_a_mult = opa_mult_src;
+       endcase
+       // Operand B
+@@ -567,9 +569,11 @@
+         OP_B_VREG:  opb_mult_src = vrf_rdata_b_i;
+         default:    opb_mult_src = rf_rdata_b_fwd;
+       endcase
+-      unique case ({vsew_i})
+-        {VSEW_8}:  alu_operand_b_mult = {4{opb_mult_src[7:0]}};
+-        {VSEW_16}: alu_operand_b_mult = {2{opb_mult_src[15:0]}};
++      // replicate the scalar operand only for vector instructions: scalar
++      // mul/div must not depend on vtype
++      unique casez ({varith_op, vsew_i})
++        {1'b1, VSEW_8}:  alu_operand_b_mult = {4{opb_mult_src[7:0]}};
++        {1'b1, VSEW_16}: alu_operand_b_mult = {2{opb_mult_src[15:0]}};
+         default:         alu_operand_b_mult = opb_mult_src;
+       endcase
+ 
+@@ -871,9 +875,17 @@
+   // asserting it for an illegal csr access would result in a flush that would need to deassert it).
+   assign csr_op_en_o             = csr_access_o & instr_executing & instr_id_done_o;
+ 
++  // RVV vsub: vd = vs2 - vs1 / vs2 - rs1. Operand b holds vs2 and the ALU
++  // computes a - b, so the operands of a vector subtraction are swapped.
++  logic vsub_swap;
++  assign vsub_swap = varith_op && (alu_operator == ALU_SUB);
++
+   assign alu_operator_ex_o           = alu_operator;
+-  assign alu_operand_a_ex_o          = alu_operand_a;
+-  assign alu_operand_b_ex_o          = (slide_addr_req_i) ? slide_base_addr_i : alu_operand_b;
++  // vsetvli rd, x0 (rd != x0): AVL = ~0, which gives vl = VLMAX
++  assign alu_operand_a_ex_o          = vl_max_o  ? 32'hFFFF_FFFF :
++                                       vsub_swap ? alu_operand_b : alu_operand_a;
++  assign alu_operand_b_ex_o          = (slide_addr_req_i) ? slide_base_addr_i :
++                                       vsub_swap ? alu_operand_a : alu_operand_b;
+ 
+   assign mult_en_ex_o                = mult_en_id;
+   assign div_en_ex_o                 = div_en_id;

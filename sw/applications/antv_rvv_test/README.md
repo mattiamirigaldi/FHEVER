@@ -57,3 +57,24 @@ Both VLENs give the same result.
 | SEW 8 and 16: `vle`/`vse`, `vadd`, `vsub`, `vmul`, `vminu` | wrong elements | Not investigated; SEAL uses SEW 32 only. |
 | scalar `mul`/`mulhu`/`divu`/`remu` after an e8/e16 `vsetvli` | wrong | `cve2_id_stage.sv:553–575` replicates the multiplier operands by `vsew` for scalar instructions too (it is not qualified by `varith_op`). The test restores e32 after every e8/e16 block, so the other tests are not affected. |
 
+
+## Candidate fixes
+
+[`antv_fixes.patch`](antv_fixes.patch) fixes five of the issues above: `vsetvli rd, x0`, `vsub`, `vsse32`, the `.vi` immediates and the scalar multiplier after e8/e16. It applies to `hw/vendor/edge_group_polito_antv` but is not applied. The file header describes each fix.
+
+| VLEN2048 model | PASS | FAIL | UNSUPPORTED | SKIPPED |
+|---|---|---|---|---|
+| ANT-V rev 6981616 | 64 | 31 | 18 | 2 |
+| with `antv_fixes.patch`, `ANTV_TEST_VSSE32=1` | 83 | 14 | 18 | 0 |
+
+With the patch, every SEAL instruction that ANT-V implements passes, and so does the `poly_add_mod` kernel. For the SEAL encryption, only the five unimplemented instructions remain (`vmulhu`, `vrgather`, `vid`, `vrsub`, `vsrl`). The remaining FAILs are `vslidedown` and SEW 8/16.
+
+Two side effects: the `vsub` fix adds a 2:1 multiplexer on the ALU operand path (its timing cost was not evaluated), and it also swaps the operands of ANT-V's custom `xvsub`.
+
+To try the patch:
+
+```bash
+cd hw/vendor/edge_group_polito_antv && patch -p1 < ../../../sw/applications/antv_rvv_test/antv_fixes.patch
+```
+
+To keep it, move it to `hw/vendor/patches/edge_group_polito_antv/`, so that `util/vendor.py` applies it again after every update.

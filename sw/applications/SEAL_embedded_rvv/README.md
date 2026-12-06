@@ -127,7 +127,7 @@ The kernels were written for a full RVV 1.0 (Zve32x) unit. Besides the instructi
 | illegal instruction | `vmulhu.vv/.vx`, `vrgather.vv`, `vid.v`, `vrsub.vx/.vi`, `vsrl.vi` |
 | wrong result | `vsub.vv/.vx` (operands reversed), `vsse32.v` (wrong address from the second element), `vsetvli rd, x0` (vl = 0) |
 
-`rvv_vlmax()` and `rvv_vlmax_e32m1()` work around `vsetvli rd, x0` by passing AVL = ~0. The other issues remain, so the vector encryption does not yet run correctly on ANT-V. The causes, with their RTL locations, are in [antv_rvv_test/README.md](../antv_rvv_test/README.md#results-on-ant-v-rev-6981616).
+`rvv_vlmax()` and `rvv_vlmax_e32m1()` work around `vsetvli rd, x0` by passing AVL = ~0. The other issues remain, so the vector encryption does not yet run correctly on ANT-V. The causes, with their RTL locations, are in [antv_rvv_test/README.md](../antv_rvv_test/README.md#results-on-ant-v-rev-6981616). Its candidate patch fixes `vsub`, `vsse32` and `vsetvli rd, x0`, so only the five unimplemented instructions remain.
 
 ## Methodology
 
