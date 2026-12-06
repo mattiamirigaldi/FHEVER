@@ -64,12 +64,12 @@ module x_heep_system
     input logic [core_v_mini_mcu_pkg::DMA_CH_NUM-1:0] hw_fifo_done_i,
 
     // eXtension interface
-    //if_xif.cpu_compressed xif_compressed_if,
-    //if_xif.cpu_issue      xif_issue_if,
-    //if_xif.cpu_commit     xif_commit_if,
-    //if_xif.cpu_mem        xif_mem_if,
-    //if_xif.cpu_mem_result xif_mem_result_if,
-    //if_xif.cpu_result     xif_result_if,
+    if_xif.cpu_compressed xif_compressed_if,
+    if_xif.cpu_issue      xif_issue_if,
+    if_xif.cpu_commit     xif_commit_if,
+    if_xif.cpu_mem        xif_mem_if,
+    if_xif.cpu_mem_result xif_mem_result_if,
+    if_xif.cpu_result     xif_result_if,
 
     // External SPC interface
     output logic [core_v_mini_mcu_pkg::DMA_CH_NUM-1:0] dma_done_o,
@@ -136,6 +136,12 @@ ${pad.core_v_mini_mcu_bonding}
 % endfor
     .intr_vector_ext_i,
     .intr_ext_peripheral_i,
+    .xif_compressed_if,
+    .xif_issue_if,
+    .xif_commit_if,
+    .xif_mem_if,
+    .xif_mem_result_if,
+    .xif_result_if,
     .pad_req_o(pad_req),
     .pad_resp_i(pad_resp),
     .ext_xbar_master_req_i,

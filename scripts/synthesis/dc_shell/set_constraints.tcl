@@ -1,4 +1,4 @@
-# Constraints for core_v_mini_mcu (X-HEEP + Vicuna), TSMC 65nm
+# Constraints for core_v_mini_mcu (X-HEEP), TSMC 65nm
 
 # SYSTEM CLOCK: default 100 MHz, override with CLK_PERIOD=<ns>
 set SYSTEM_CLK_PERIOD 10

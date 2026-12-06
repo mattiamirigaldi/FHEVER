@@ -1,4 +1,4 @@
-# TSMC 65nm LP libraries for X-HEEP (+ Vicuna) synthesis.
+# TSMC 65nm LP libraries for X-HEEP synthesis.
 # Paths are relative to the FuseSoC build directory:
 #   build/openhwgroup.org_systems_core-v-mini-mcu_0/asic_synthesis-design_compiler
 set TSMC65_DIR    ../../../hw/asic/tsmc65

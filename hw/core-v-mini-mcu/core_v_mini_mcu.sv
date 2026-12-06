@@ -282,6 +282,14 @@ module core_v_mini_mcu
     output logic gpio_30_oe_o,
 
 
+    // eXtension interface
+    if_xif.cpu_compressed xif_compressed_if,
+    if_xif.cpu_issue      xif_issue_if,
+    if_xif.cpu_commit     xif_commit_if,
+    if_xif.cpu_mem        xif_mem_if,
+    if_xif.cpu_mem_result xif_mem_result_if,
+    if_xif.cpu_result     xif_result_if,
+
     output reg_req_t pad_req_o,
     input  reg_rsp_t pad_resp_i,
 
@@ -608,30 +616,6 @@ module core_v_mini_mcu
     rv_timer_intr[1]
   };
 
-  // ---------------------------------------------------------------------------
-  // eXtension interface (CORE-V-XIF) between the CPU and the Vicuna coprocessor
-  // ---------------------------------------------------------------------------
-  // CPU side: parameters explicitly set, otherwise the core uses X_NUM_RS=3 defaults
-  if_xif #(
-      .X_NUM_RS(3),
-      .X_ID_WIDTH(4),
-      .X_MEM_WIDTH(32),
-      .X_RFR_WIDTH(32),
-      .X_RFW_WIDTH(32),
-      .X_MISA(32'h0),
-      .X_ECS_XS(2'h0)
-  ) host_xif ();
-
-  // Vicuna side
-  vproc_xif #(
-      .X_NUM_RS   (3),
-      .X_ID_WIDTH (4),
-      .X_MEM_WIDTH(32),
-      .X_RFR_WIDTH(32),
-      .X_RFW_WIDTH(32),
-      .X_MISA     (0)
-  ) vcore_xif ();
-
   cpu_subsystem #(
       .BOOT_ADDR(BOOT_ADDR),
       .COREV_PULP(COREV_PULP),
@@ -648,179 +632,18 @@ module core_v_mini_mcu
       .core_instr_resp_i(core_instr_resp),
       .core_data_req_o(core_data_req),
       .core_data_resp_i(core_data_resp),
-      .xif_compressed_if(host_xif.cpu_compressed),
-      .xif_issue_if(host_xif.cpu_issue),
-      .xif_commit_if(host_xif.cpu_commit),
-      .xif_mem_if(host_xif.cpu_mem),
-      .xif_mem_result_if(host_xif.cpu_mem_result),
-      .xif_result_if(host_xif.cpu_result),
+      .xif_compressed_if,
+      .xif_issue_if,
+      .xif_commit_if,
+      .xif_mem_if,
+      .xif_mem_result_if,
+      .xif_result_if,
       .irq_i(intr),
       .irq_ack_o(irq_ack),
       .irq_id_o(irq_id_out),
       .debug_req_i(debug_core_req),
       .core_sleep_o(core_sleep)
   );
-
-  // ---------------------------------------------------------------------------
-  // Vicuna vector coprocessor
-  // ---------------------------------------------------------------------------
-  vproc_core #(
-      .XIF_ID_W      (4),
-      .XIF_MEM_W     (32),
-      .DONT_CARE_ZERO(1'b1)
-  ) v_core (
-      .clk_i (clk_i),
-      .rst_ni(rst_ni),
-
-      .xif_issue_if (vcore_xif.coproc_issue),
-      .xif_commit_if(vcore_xif.coproc_commit),
-      .xif_mem_if   (vcore_xif.coproc_mem),
-      .xif_memres_if(vcore_xif.coproc_mem_result),
-      .xif_result_if(vcore_xif.coproc_result),
-
-      .pending_load_o (),
-      .pending_store_o(),
-
-      .csr_vtype_o     (),
-      .csr_vl_o        (),
-      .csr_vlenb_o     (),
-      .csr_vstart_o    (),
-      .csr_vstart_i    (),
-      .csr_vstart_set_i(),
-      .csr_vxrm_o      (),
-      .csr_vxrm_i      (),
-      .csr_vxrm_set_i  (),
-      .csr_vxsat_o     (),
-      .csr_vxsat_i     (),
-      .csr_vxsat_set_i (),
-
-      .pend_vreg_wr_map_o()
-  );
-
-  // XIF issue one-entry buffer: breaks combinational loop CPU <-> Vicuna
-  logic              issue_buf_valid_q;
-  logic [31:0]       issue_instr_q;
-  logic [ 1:0]       issue_mode_q;
-  logic [ 3:0]       issue_id_q;
-  logic [ 2:0][31:0] issue_rs_q;
-  logic [ 2:0]       issue_rs_valid_q;
-
-  logic              issue_fire;
-
-  assign issue_fire = issue_buf_valid_q & host_xif.issue_valid & vcore_xif.issue_ready;
-
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      issue_buf_valid_q <= 1'b0;
-      issue_instr_q     <= '0;
-      issue_mode_q      <= '0;
-      issue_id_q        <= '0;
-      issue_rs_q        <= '0;
-      issue_rs_valid_q  <= '0;
-    end else begin
-      if (!issue_buf_valid_q && host_xif.issue_valid) begin
-        issue_buf_valid_q <= 1'b1;
-        issue_instr_q     <= host_xif.issue_req.instr;
-        issue_mode_q      <= host_xif.issue_req.mode;
-        issue_id_q        <= host_xif.issue_req.id;
-        issue_rs_q        <= host_xif.issue_req.rs;
-        issue_rs_valid_q  <= host_xif.issue_req.rs_valid;
-      end else if (issue_fire) begin
-        issue_buf_valid_q <= 1'b0;
-      end
-    end
-  end
-
-  assign vcore_xif.issue_valid         = issue_buf_valid_q & host_xif.issue_valid;
-  assign host_xif.issue_ready          = issue_fire;
-
-  assign vcore_xif.issue_req.instr     = issue_instr_q;
-  assign vcore_xif.issue_req.mode      = issue_mode_q;
-  assign vcore_xif.issue_req.id        = issue_id_q;
-  assign vcore_xif.issue_req.rs        = issue_rs_q;
-  assign vcore_xif.issue_req.rs_valid  = issue_rs_valid_q;
-
-  assign host_xif.issue_resp.accept    = issue_fire ? vcore_xif.issue_resp.accept : 1'b0;
-  assign host_xif.issue_resp.writeback = issue_fire ? vcore_xif.issue_resp.writeback : 1'b0;
-  assign host_xif.issue_resp.dualwrite = issue_fire ? vcore_xif.issue_resp.dualwrite : 1'b0;
-  assign host_xif.issue_resp.dualread  = issue_fire ? vcore_xif.issue_resp.dualread : '0;
-  assign host_xif.issue_resp.loadstore = issue_fire ? vcore_xif.issue_resp.loadstore : 1'b0;
-  assign host_xif.issue_resp.exc       = issue_fire ? vcore_xif.issue_resp.exc : 1'b0;
-
-  assign vcore_xif.commit_valid        = host_xif.commit_valid;
-  assign vcore_xif.commit.id           = host_xif.commit.id;
-  assign vcore_xif.commit.commit_kill  = host_xif.commit.commit_kill;
-
-  // XIF result one-entry buffer: breaks combinational loop Vicuna result_if <-> CV32E40X result_ready/result_source
-  logic        result_buf_valid_q;
-  logic [ 3:0] result_id_q;
-  logic [31:0] result_data_q;
-  logic [ 4:0] result_rd_q;
-  logic [ 0:0] result_we_q;
-  logic        result_exc_q;
-  logic [ 5:0] result_exccode_q;
-  logic        result_err_q;
-  logic        result_dbg_q;
-
-  assign vcore_xif.result_ready = !result_buf_valid_q || host_xif.result_ready;
-
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      result_buf_valid_q <= 1'b0;
-      result_id_q        <= '0;
-      result_data_q      <= '0;
-      result_rd_q        <= '0;
-      result_we_q        <= '0;
-      result_exc_q       <= 1'b0;
-      result_exccode_q   <= '0;
-      result_err_q       <= 1'b0;
-      result_dbg_q       <= 1'b0;
-    end else begin
-      if (vcore_xif.result_ready) begin
-        result_buf_valid_q <= vcore_xif.result_valid;
-        result_id_q        <= vcore_xif.result.id;
-        result_data_q      <= vcore_xif.result.data;
-        result_rd_q        <= vcore_xif.result.rd;
-        result_we_q        <= vcore_xif.result.we;
-        result_exc_q       <= vcore_xif.result.exc;
-        result_exccode_q   <= vcore_xif.result.exccode;
-        result_err_q       <= vcore_xif.result.err;
-        result_dbg_q       <= vcore_xif.result.dbg;
-      end
-    end
-  end
-
-  assign host_xif.result_valid      = result_buf_valid_q;
-  assign host_xif.result.id         = result_id_q;
-  assign host_xif.result.data       = result_data_q;
-  assign host_xif.result.rd         = result_rd_q;
-  assign host_xif.result.we         = result_we_q;
-  assign host_xif.result.exc        = result_exc_q;
-  assign host_xif.result.exccode    = result_exccode_q;
-  assign host_xif.result.err        = result_err_q;
-  assign host_xif.result.dbg        = result_dbg_q;
-
-  // XIF memory interface: Vicuna -> CPU LSU (pass-through)
-  assign host_xif.mem_valid         = vcore_xif.mem_valid;
-  assign vcore_xif.mem_ready        = host_xif.mem_ready;
-  assign host_xif.mem_req.id        = vcore_xif.mem_req.id;
-  assign host_xif.mem_req.addr      = vcore_xif.mem_req.addr;
-  assign host_xif.mem_req.mode      = vcore_xif.mem_req.mode;
-  assign host_xif.mem_req.we        = vcore_xif.mem_req.we;
-  assign host_xif.mem_req.size      = vcore_xif.mem_req.size;
-  assign host_xif.mem_req.be        = vcore_xif.mem_req.be;
-  assign host_xif.mem_req.attr      = vcore_xif.mem_req.attr;
-  assign host_xif.mem_req.wdata     = vcore_xif.mem_req.wdata;
-  assign host_xif.mem_req.last      = vcore_xif.mem_req.last;
-  assign host_xif.mem_req.spec      = vcore_xif.mem_req.spec;
-  assign vcore_xif.mem_resp.exc     = host_xif.mem_resp.exc;
-  assign vcore_xif.mem_resp.exccode = host_xif.mem_resp.exccode;
-  assign vcore_xif.mem_resp.dbg     = host_xif.mem_resp.dbg;
-  assign vcore_xif.mem_result_valid = host_xif.mem_result_valid;
-  assign vcore_xif.mem_result.id    = host_xif.mem_result.id;
-  assign vcore_xif.mem_result.rdata = host_xif.mem_result.rdata;
-  assign vcore_xif.mem_result.err   = host_xif.mem_result.err;
-  assign vcore_xif.mem_result.dbg   = host_xif.mem_result.dbg;
 
   debug_subsystem #(
       .NRHARTS    (NRHARTS),

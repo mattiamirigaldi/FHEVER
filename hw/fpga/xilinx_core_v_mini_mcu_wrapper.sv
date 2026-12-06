@@ -97,7 +97,7 @@ module xilinx_core_v_mini_mcu_wrapper
   end
 
   // eXtension Interface
-  // if_xif #() ext_if ();
+  if_xif #() ext_if ();
 
 `ifdef FPGA_ZCU104
   xilinx_clk_wizard_wrapper xilinx_clk_wizard_wrapper_i (
@@ -124,12 +124,12 @@ module xilinx_core_v_mini_mcu_wrapper
       .ZFINX(ZFINX)
   ) x_heep_system_i (
       .intr_vector_ext_i('0),
-      //.xif_compressed_if(ext_if),
-      //.xif_issue_if(ext_if),
-      //.xif_commit_if(ext_if),
-      //.xif_mem_if(ext_if),
-      //.xif_mem_result_if(ext_if),
-      //.xif_result_if(ext_if),
+      .xif_compressed_if(ext_if),
+      .xif_issue_if(ext_if),
+      .xif_commit_if(ext_if),
+      .xif_mem_if(ext_if),
+      .xif_mem_result_if(ext_if),
+      .xif_result_if(ext_if),
       .ext_xbar_master_req_i('0),
       .ext_xbar_master_resp_o(),
       .ext_core_instr_req_o(),

@@ -269,12 +269,12 @@ module testharness #(
       .i2c_sda_io(gpio[30]),
       .exit_value_o,
       .intr_vector_ext_i(intr_vector_ext),
-      //.xif_compressed_if(ext_if),
-      //.xif_issue_if(ext_if),
-      //.xif_commit_if(ext_if),
-      //.xif_mem_if(ext_if),
-      //.xif_mem_result_if(ext_if),
-      //.xif_result_if(ext_if),
+      .xif_compressed_if(ext_if),
+      .xif_issue_if(ext_if),
+      .xif_commit_if(ext_if),
+      .xif_mem_if(ext_if),
+      .xif_mem_result_if(ext_if),
+      .xif_result_if(ext_if),
       .ext_xbar_master_req_i(heep_slave_req),
       .ext_xbar_master_resp_o(heep_slave_resp),
       .ext_core_instr_req_o(heep_core_instr_req),
@@ -666,28 +666,28 @@ module testharness #(
 `endif
 
 
-      //if ((core_v_mini_mcu_pkg::CpuType == cv32e40x || core_v_mini_mcu_pkg::CpuType == cv32e40px) && X_EXT != 0) begin: gen_fpu_ss_wrapper
-      //  fpu_ss_wrapper #(
-      //      .PULP_ZFINX(ZFINX),
-      //      .INPUT_BUFFER_DEPTH(1),
-      //      .OUT_OF_ORDER(0),
-      //      .FORWARDING(1),
-      //      .FPU_FEATURES(fpu_ss_pkg::FPU_FEATURES),
-      //      .FPU_IMPLEMENTATION(fpu_ss_pkg::FPU_IMPLEMENTATION)
-      //  ) fpu_ss_wrapper_i (
-      //      // Clock and reset
-      //      .clk_i,
-      //      .rst_ni,
-      //
-      //      // eXtension Interface
-      //      .xif_compressed_if(ext_if),
-      //      .xif_issue_if(ext_if),
-      //      .xif_commit_if(ext_if),
-      //      .xif_mem_if(ext_if),
-      //      .xif_mem_result_if(ext_if),
-      //      .xif_result_if(ext_if)
-      //  );
-      //end
+      if ((core_v_mini_mcu_pkg::CpuType == cv32e40x || core_v_mini_mcu_pkg::CpuType == cv32e40px) && X_EXT != 0) begin: gen_fpu_ss_wrapper
+        fpu_ss_wrapper #(
+            .PULP_ZFINX(ZFINX),
+            .INPUT_BUFFER_DEPTH(1),
+            .OUT_OF_ORDER(0),
+            .FORWARDING(1),
+            .FPU_FEATURES(fpu_ss_pkg::FPU_FEATURES),
+            .FPU_IMPLEMENTATION(fpu_ss_pkg::FPU_IMPLEMENTATION)
+        ) fpu_ss_wrapper_i (
+            // Clock and reset
+            .clk_i,
+            .rst_ni,
+
+            // eXtension Interface
+            .xif_compressed_if(ext_if),
+            .xif_issue_if(ext_if),
+            .xif_commit_if(ext_if),
+            .xif_mem_if(ext_if),
+            .xif_mem_result_if(ext_if),
+            .xif_result_if(ext_if)
+        );
+      end
 
     end else begin : gen_DONT_USE_EXTERNAL_DEVICE_EXAMPLE
       assign slow_ram_slave_resp[0].gnt = '0;

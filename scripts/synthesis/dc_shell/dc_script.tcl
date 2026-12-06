@@ -2,14 +2,14 @@
 # Solderpad Hardware License, Version 2.1, see LICENSE.md for details.
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 #
-# Design Compiler flow for X-HEEP + Vicuna (top: core_v_mini_mcu), TSMC 65nm.
+# Design Compiler flow for X-HEEP (top: core_v_mini_mcu), TSMC 65nm.
 #
 # Environment knobs:
 #   CLK_PERIOD  system clock period in ns              (default 10)
 #   DIAG_MODE   1 = keep hierarchy, per-block reports  (default 1)
 #               0 = aggressive (retime, high effort)
 #   ELAB_ONLY   1 = stop after elaborate/link/check_design (default 0)
-#   X_EXT       CV32E40X XIF enable, must be 1 for Vicuna  (default 1)
+#   X_EXT       CORE-V-XIF enable of the CPU           (default 0)
 #   COREV_PULP, FPU                                    (default 0)
 #   USE_UPF     1 = load core-v-mini-mcu.dc.upf (default 0)
 #   RUN_TAG     archive reports in sweep_<RUN_TAG> instead of output_<date>
@@ -31,7 +31,7 @@ set CONSTRAINTS ${SCRIPT_DIR}/set_constraints.tcl
 
 set DIAG_MODE  [env_or DIAG_MODE 1]
 set ELAB_ONLY  [env_or ELAB_ONLY 0]
-set X_EXT      [env_or X_EXT 1]
+set X_EXT      [env_or X_EXT 0]
 set COREV_PULP [env_or COREV_PULP 0]
 set FPU        [env_or FPU 0]
 set USE_UPF    [env_or USE_UPF 0]
@@ -57,7 +57,6 @@ if {$PRECOMPILED_DDC ne ""} {
     source ${READ_SOURCES}.tcl
 
     # edalize does not forward FuseSoC vlogparams to DC: pass them here.
-    # Without X_EXT=1 the CV32E40X has no XIF and Vicuna is optimized away.
     elaborate ${TOP_MODULE} -parameters "X_EXT=${X_EXT},COREV_PULP=${COREV_PULP},FPU=${FPU}"
     # elaborate names the design <top>_<params>; restore the plain module name
     rename_design [current_design_name] ${TOP_MODULE}
@@ -90,7 +89,7 @@ set_clock_gating_style -minimum_bitwidth 3 -positive_edge_logic integrated:CKLNQ
 report_clocks -attributes -skew > ${REPORT_DIR}/clocks.rpt
 
 if {$DIAG_MODE} {
-    # Hierarchy preserved --> per-block area/timing attribution (incl. Vicuna).
+    # Hierarchy preserved --> per-block area/timing attribution.
     compile_ultra -no_autoungroup -no_boundary_optimization -timing -gate_clock
 } else {
     set_critical_range [expr {0.15 * $PERIOD}] [current_design]
