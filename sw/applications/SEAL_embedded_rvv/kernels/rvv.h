@@ -68,11 +68,16 @@
         "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25",  \
         "v26", "v27", "v28", "v29", "v30", "v31"
 
+/* VLMAX is read with AVL = ~0 in a register (AVL >= 2 VLMAX gives vl = VLMAX)
+   rather than with rs1 = x0: ANT-V (rev 6981616) does not implement the
+   rs1 = x0, rd != x0 form and returns vl = 0 for it. */
+#define RVV_AVL_ALL 0xFFFFFFFFu
+
 /* Number of 32-bit elements in one vector register (LMUL=1), i.e. VLEN/32. */
 static inline size_t rvv_vlmax_e32m1(void)
 {
     size_t vl;
-    __asm__ volatile("vsetvli %0, zero, e32, m1" : "=r"(vl));
+    __asm__ volatile("vsetvli %0, %1, e32, m1" : "=r"(vl) : "r"(RVV_AVL_ALL));
     return vl;
 }
 
@@ -80,7 +85,7 @@ static inline size_t rvv_vlmax_e32m1(void)
 static inline size_t rvv_vlmax(void)
 {
     size_t vl;
-    __asm__ volatile("vsetvli %0, zero, " RVV_E32 : "=r"(vl));
+    __asm__ volatile("vsetvli %0, %1, " RVV_E32 : "=r"(vl) : "r"(RVV_AVL_ALL));
     return vl;
 }
 
