@@ -25,18 +25,18 @@ SIM_TIMEOUT="${SIM_TIMEOUT:-}"
 
 # -----------------------------------------------------------------------------
 # Hardware configurations: NAME  RV32VX  VLEN   (make mcu-gen RV32VX=.. VLEN=..)
-#   CVE2               scalar cve2 core (CPU=cv32e20), vector extension off;
-#                      VLEN is not used
-#   LOW, MEDIUM, HIGH  ANT-V: cve2 with its vector extension, VLEN bits per
-#                      vector register. The 32 vector registers are mapped in
-#                      SRAM (32 x VLEN/8 bytes, `vrf` linker section of
-#                      configs/seal_embedded.hjson)
+#   CVE2                ANT-V with its vector extension off (RV32VX=0): the
+#                       scalar cve2 core (CPU=cv32e20); VLEN is not used
+#   VLEN2048, VLEN4096  ANT-V (hw/vendor/edge_group_polito_antv): cve2 with its
+#                       vector extension, VLEN bits per vector register. The
+#                       32 vector registers are mapped in SRAM (32 x VLEN/8
+#                       bytes: 8 KiB / 16 KiB, in the 64 KiB `vrf` linker
+#                       section of configs/seal_embedded.hjson)
 # -----------------------------------------------------------------------------
 CONFIGS=(
-    "CVE2    0  128"
-    "LOW     1  128"
-    "MEDIUM  1  512"
-    "HIGH    1  2048"
+    "CVE2      0  2048"
+    "VLEN2048  1  2048"
+    "VLEN4096  1  4096"
 )
 
 # BENCH_SELECT mask of each job (see sw/applications/SEAL_embedded_rvv/bench_config.h)

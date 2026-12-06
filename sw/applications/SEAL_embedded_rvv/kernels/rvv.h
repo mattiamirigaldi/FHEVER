@@ -7,7 +7,7 @@
  * named in its comment and produces bit-identical results.
  *
  * All kernels are VLEN-agnostic: they loop on the vector length returned by
- * vsetvli, so the same binary runs on any VLEN (LOW / MEDIUM / HIGH). They
+ * vsetvli, so the same binary runs on any VLEN (VLEN2048 / VLEN4096). They
  * only use SEW=32 and the subset of RVV supported by Zve32x.
  *
  * Inline assembly is used instead of intrinsics so that the exact instruction

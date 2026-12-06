@@ -5,9 +5,9 @@ Each log is the UART output of one run (one bitstream / hardware configuration).
 The configuration is identified by the VLEN printed in every RES line.
 
 Usage:
-    bench_to_md.py low.log medium.log high.log            # table to stdout
+    bench_to_md.py vlen2048.log vlen4096.log              # table to stdout
     bench_to_md.py *.log --update ../README.md            # rewrite README section
-    bench_to_md.py run.log --label 64=LOW --label 512=MEDIUM
+    bench_to_md.py run.log --label 1024=VLEN1024          # name of a custom VLEN
 
 RES line format (see bench.h):
     RES,<vlen>,<lmul>,<group>,<name>,<n>,<scalar_cyc>,<rvv_cyc>,
@@ -24,7 +24,7 @@ import subprocess
 import sys
 from collections import OrderedDict
 
-DEFAULT_LABELS = {128: "LOW", 512: "MEDIUM", 2048: "HIGH"}
+DEFAULT_LABELS = {2048: "VLEN2048", 4096: "VLEN4096"}
 BEGIN = "<!-- BENCH_RESULTS_BEGIN -->"
 END = "<!-- BENCH_RESULTS_END -->"
 
@@ -156,7 +156,7 @@ def mem_table(mem, code, labels):
                 "| Configuration | " + " | ".join(f"LMUL={l}" for l in lmuls) + " |",
                 "|---|" + "---:|" * len(lmuls)]
         for v in vlens:
-            out.append(f"| {labels.get(v, f'VLEN={v}')} (VLEN={v}) | "
+            out.append(f"| {cfg_head(labels.get(v, f'VLEN={v}'), v)} | "
                        + " | ".join(fmt_int(st[(v, l)]) if (v, l) in st else "–" for l in lmuls) + " |")
     out += ["", "Table generation code: the root generation of the library (`ntt_roots_initialize`, "
             "`get_ntt_root`) is shared by the one-shot and both vector variants; the vector KL NTT adds "
@@ -182,6 +182,12 @@ def cell(r):
     if r["status"] == "FAIL":
         txt += " **FAIL**"
     return txt
+
+
+def cfg_head(name, vlen):
+    """Heading of a configuration: its name, followed by its VLEN unless the
+    name already contains it (presets VLEN2048, VLEN4096)."""
+    return name if str(vlen) in name else f"{name} (VLEN={vlen})"
 
 
 def col_name(key, labels, multi_lmul):
@@ -216,7 +222,7 @@ def table(runs, labels):
         out.append(f"#### {GROUP_TITLES.get(g, g)}")
         out.append("")
         head = ["Function", "N", "Scalar (cycles)"] + [
-            f"{col_name(v, labels, multi_lmul)} (VLEN={v[0]})" for v in vlens
+            cfg_head(col_name(v, labels, multi_lmul), v[0]) for v in vlens
         ]
         out.append("| " + " | ".join(head) + " |")
         out.append("|" + "|".join(["---"] * 2 + ["---:"] * (len(head) - 2)) + "|")
@@ -235,7 +241,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("logs", nargs="+", help="UART logs, one per configuration")
     ap.add_argument("--label", action="append", default=[], metavar="VLEN=NAME",
-                    help="name of the configuration with this VLEN (default: 128=LOW 512=MEDIUM 2048=HIGH)")
+                    help="name of the configuration with this VLEN (default: 2048=VLEN2048 4096=VLEN4096)")
     ap.add_argument("--update", metavar="README", help="replace the results section of this file")
     ap.add_argument("--elf", nargs="+", default=[], metavar="ELF",
                     help="firmware ELF(s), for the code size of the NTT functions")

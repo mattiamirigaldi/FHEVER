@@ -86,10 +86,10 @@ Select what runs with `COMPILER_FLAGS` (several `-D` flags are allowed).
 
 The run ends with a summary table and `BENCH PASSED` / `BENCH FAILED`; the program's exit code is 1 if any row failed.
 
-Update the results below from the logs of the three configurations (run from this folder):
+Update the results below from the logs of the two configurations (run from this folder):
 
 ```bash
-python3 scripts/bench_to_md.py results/LOW.log results/MEDIUM.log results/HIGH.log \
+python3 scripts/bench_to_md.py results/VLEN2048.log results/VLEN4096.log \
         --update README.md
 ```
 
@@ -98,7 +98,7 @@ python3 scripts/bench_to_md.py results/LOW.log results/MEDIUM.log results/HIGH.l
 `scripts/seal_benchmark/profile_vectorized_se_encryption.sh` builds a Verilator model of one configuration (preset below or custom) and runs the kernels, symmetric and asymmetric benchmarks for the chosen LMUL values and NTT variant as parallel simulations, e.g.
 
 ```bash
-scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config LOW --lmul "1 2 4" --ntt kl_lazy
+scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config VLEN2048 --lmul "1 2 4" --ntt kl_lazy
 ```
 
 It writes the results table to `seal_bench_results/<CFG>_m<LMULs>_<ntt>_<timestamp>/REPORT.md`. The scalar profile of the library (encoding, sampling, encryption, balanced or fast version) has its own script, `scripts/seal_benchmark/seal_embedded_profile.sh`. Both are described in [Seal_embedded_readme.md](../../../Seal_embedded_readme.md).
@@ -110,9 +110,8 @@ The hardware presets are defined in `scripts/seal_benchmark/common.sh` (`CONFIGS
 | Name | Core | `RV32VX` | `VLEN` | 32-bit elements per vector register | Vector registers in SRAM (32 × VLEN/8) |
 |---|---|---|---|---|---|
 | CVE2 | cve2, scalar baseline | 0 | – | – | – |
-| LOW | ANT-V | 1 | 128 | 4 | 512 B |
-| MEDIUM | ANT-V | 1 | 512 | 16 | 2 KiB |
-| HIGH | ANT-V | 1 | 2048 | 64 | 8 KiB |
+| VLEN2048 | ANT-V | 1 | 2048 | 64 | 8 KiB |
+| VLEN4096 | ANT-V | 1 | 4096 | 128 | 16 KiB |
 
 ANT-V executes vector instructions on cve2's 32-bit datapath (fracturable adder and multiplier) and keeps its 32 vector registers memory-mapped in the SoC SRAM (`vrf` linker section of `configs/seal_embedded.hjson`, 64 KiB at `0x70000`), accessed through the data memory port it shares with scalar loads and stores.
 

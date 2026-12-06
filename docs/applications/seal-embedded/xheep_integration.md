@@ -41,13 +41,13 @@ This `ARCH` value is what enables the compiler to emit RVV instructions that are
 ```bash
 # 1. Generate the MCU with the cve2 core and 16 memory banks:
 #    RV32VX=1 enables ANT-V's vector extension (VLEN in bits), RV32VX=0 is the scalar cve2
-make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=512
+make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=2048
 
 # 2. Build the Verilator model
 make verilator-sim
 ```
 
-> `RV32VX` and `VLEN` are used only with `CPU=cv32e20`. The benchmark scripts in `scripts/seal_benchmark/` run these steps for the presets CVE2 (scalar) and LOW / MEDIUM / HIGH (ANT-V).
+> `RV32VX` and `VLEN` are used only with `CPU=cv32e20`. The benchmark scripts in `scripts/seal_benchmark/` run these steps for the presets CVE2 (scalar) and VLEN2048 / VLEN4096 (ANT-V).
 
 ## Scalar vs. Vector Project Structure
 

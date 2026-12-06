@@ -1,7 +1,7 @@
 # SEAL-embedded — RVV Profiling
 
 The goal is to **vectorize** the computation-heavy arithmetic kernels with RISC-V Vector (RVV) instructions, executed by the **ANT-V** core (cve2 with a vector extension).
-This page reports the performance of the **vector (RVV) implementation** of SEAL-Embedded's CKKS encryption on **ANT-V**, compared with the **scalar** library on the cve2 (CV32E20) core, for three ANT-V configurations (LOW, MEDIUM, HIGH) and three register-grouping settings (LMUL = 1, 2, 4).
+This page reports the performance of the **vector (RVV) implementation** of SEAL-Embedded's CKKS encryption on **ANT-V**, compared with the **scalar** library on the cve2 (CV32E20) core, for two ANT-V configurations (VLEN2048, VLEN4096) and three register-grouping settings (LMUL = 1, 2, 4).
 
 > **Values.** The tables below keep the structure of the previous measurement campaign; their values will be filled in once the X-HEEP + ANT-V system is benchmarked.
 
@@ -37,9 +37,8 @@ Presets of `scripts/seal_benchmark/common.sh` (`CONFIGS`), built with `make mcu-
 | Name | Core | `RV32VX` | `VLEN` | Datapath width | Vector registers in SRAM (32 × VLEN/8) | 32-bit elements per instruction, LMUL = 1 / 2 / 4 |
 | --- | --- | --- | --- | --- | --- | --- |
 | CVE2 | cve2 (scalar baseline) | 0 | – | 32 | – | – |
-| LOW | ANT-V | 1 | 128 | 32 | 512 B | 4 / 8 / 16 |
-| MEDIUM | ANT-V | 1 | 512 | 32 | 2 KiB | 16 / 32 / 64 |
-| HIGH | ANT-V | 1 | 2048 | 32 | 8 KiB | 64 / 128 / 256 |
+| VLEN2048 | ANT-V | 1 | 2048 | 32 | 8 KiB | 64 / 128 / 256 |
+| VLEN4096 | ANT-V | 1 | 4096 | 32 | 16 KiB | 128 / 256 / 512 |
 
 ANT-V's vector datapath is 32 bits wide in every configuration (fracturable adder and multiplier: one SEW = 32 element at a time); VLEN sets how many elements one instruction covers.
 
@@ -97,17 +96,17 @@ Cells show **vector cycles (speedup over scalar)**. The summary, the NTT compari
 
 Final vector NTT and best LMUL of each configuration. The `ntt_ct` row is from the LMUL study.
 
-| Function (N=4096) | Scalar (cycles) | LOW | MEDIUM | HIGH |
-|---|---:|---:|---:|---:|
-| `poly_add_mod` | | | | |
-| `poly_neg_mod` | | | | |
-| `poly_mul_mod` | | | | |
-| `ntt` vs one-shot scalar | | | | |
-| `ntt` vs fast scalar | | | | |
-| `ckks_encode_encrypt_sym` | | | | |
-| sym, excl. sampling of `a` | | | | |
-| `ckks_encode_encrypt_asym` | | | | |
-| `ntt_ct` (Cooley-Tukey) vs one-shot scalar | | | | |
+| Function (N=4096) | Scalar (cycles) | VLEN2048 | VLEN4096 |
+|---|---:|---:|---:|
+| `poly_add_mod` | | | |
+| `poly_neg_mod` | | | |
+| `poly_mul_mod` | | | |
+| `ntt` vs one-shot scalar | | | |
+| `ntt` vs fast scalar | | | |
+| `ckks_encode_encrypt_sym` | | | |
+| sym, excl. sampling of `a` | | | |
+| `ckks_encode_encrypt_asym` | | | |
+| `ntt_ct` (Cooley-Tukey) vs one-shot scalar | | | |
 
 ### NTT variants
 
@@ -115,33 +114,33 @@ Each variant against the library's **fast** scalar NTT, one call, first prime. T
 
 **N = 1024** (5,120 butterflies). Cells: vector cycles (speedup over the fast scalar NTT, best LMUL, cycles per butterfly).
 
-| Variant | LOW (VLEN=128) | MEDIUM (VLEN=512) | HIGH (VLEN=2048) |
-|---|---:|---:|---:|
-| `kl_v1` | | | |
-| `kl_reuse` | | | |
-| `kl_lazy` | | | |
-| `ct` | | | |
-| scalar fast mode | | | |
+| Variant | VLEN2048 | VLEN4096 |
+|---|---:|---:|
+| `kl_v1` | | |
+| `kl_reuse` | | |
+| `kl_lazy` | | |
+| `ct` | | |
+| scalar fast mode | | |
 
 **N = 2048** (11,264 butterflies). Cells: vector cycles (speedup over the fast scalar NTT, best LMUL, cycles per butterfly).
 
-| Variant | LOW (VLEN=128) | MEDIUM (VLEN=512) | HIGH (VLEN=2048) |
-|---|---:|---:|---:|
-| `kl_v1` | | | |
-| `kl_reuse` | | | |
-| `kl_lazy` | | | |
-| `ct` | | | |
-| scalar fast mode | | | |
+| Variant | VLEN2048 | VLEN4096 |
+|---|---:|---:|
+| `kl_v1` | | |
+| `kl_reuse` | | |
+| `kl_lazy` | | |
+| `ct` | | |
+| scalar fast mode | | |
 
 **N = 4096** (24,576 butterflies). Cells: vector cycles (speedup over the fast scalar NTT, best LMUL, cycles per butterfly).
 
-| Variant | LOW (VLEN=128) | MEDIUM (VLEN=512) | HIGH (VLEN=2048) |
-|---|---:|---:|---:|
-| `kl_v1` | | | |
-| `kl_reuse` | | | |
-| `kl_lazy` | | | |
-| `ct` | | | |
-| scalar fast mode | | | |
+| Variant | VLEN2048 | VLEN4096 |
+|---|---:|---:|
+| `kl_v1` | | |
+| `kl_reuse` | | |
+| `kl_lazy` | | |
+| `ct` | | |
+| scalar fast mode | | |
 
 Memory besides the polynomial (bytes; tables and buffers are reused for every prime):
 
@@ -160,7 +159,7 @@ The KL variants need roots + Shoup table + ping-pong buffer (12N bytes): at N = 
 
 Speedup over the scalar library with the first NTT version (`kl_v1`) → with the final NTT of each configuration, at the same LMUL; in parentheses the reduction in vector cycles.
 
-| Function | N | LOW, LMUL=4 | MEDIUM, LMUL=4 | HIGH, LMUL=2 | HIGH, LMUL=4 |
+| Function | N | VLEN2048, LMUL=2 | VLEN2048, LMUL=4 | VLEN4096, LMUL=2 | VLEN4096, LMUL=4 |
 |---|---:|---:|---:|---:|---:|
 | `ckks_encode_encrypt_sym` | 1024 | | | | |
 | `ckks_encode_encrypt_sym` | 2048 | | | | |
@@ -179,7 +178,7 @@ Speedup over the scalar library with the first NTT version (`kl_v1`) → with th
 
 One call, first prime of the modulus chain. The `ntt` rows are `kl_v1`.
 
-#### LOW (VLEN=128)
+#### VLEN2048
 
 | Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
 |---|---:|---:|---:|---:|---:|
@@ -199,27 +198,7 @@ One call, first prime of the modulus chain. The `ntt` rows are `kl_v1`.
 | `ntt_ct` (Cooley-Tukey) | 2048 | | | | |
 | `ntt_ct` (Cooley-Tukey) | 4096 | | | | |
 
-#### MEDIUM (VLEN=512)
-
-| Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
-|---|---:|---:|---:|---:|---:|
-| `poly_add_mod` | 1024 | | | | |
-| `poly_add_mod` | 2048 | | | | |
-| `poly_add_mod` | 4096 | | | | |
-| `poly_neg_mod` | 1024 | | | | |
-| `poly_neg_mod` | 2048 | | | | |
-| `poly_neg_mod` | 4096 | | | | |
-| `poly_mul_mod` | 1024 | | | | |
-| `poly_mul_mod` | 2048 | | | | |
-| `poly_mul_mod` | 4096 | | | | |
-| `ntt` (constant geometry) | 1024 | | | | |
-| `ntt` (constant geometry) | 2048 | | | | |
-| `ntt` (constant geometry) | 4096 | | | | |
-| `ntt_ct` (Cooley-Tukey) | 1024 | | | | |
-| `ntt_ct` (Cooley-Tukey) | 2048 | | | | |
-| `ntt_ct` (Cooley-Tukey) | 4096 | | | | |
-
-#### HIGH (VLEN=2048)
+#### VLEN4096
 
 | Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
 |---|---:|---:|---:|---:|---:|
@@ -243,7 +222,7 @@ One call, first prime of the modulus chain. The `ntt` rows are `kl_v1`.
 
 Sum over all primes. `sym, excl. sampling of a` is the same total minus `sample_poly_uniform` (SHAKE-256, scalar in both versions), i.e. the part the vector unit can accelerate.
 
-#### LOW (VLEN=128)
+#### VLEN2048
 
 | Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
 |---|---:|---:|---:|---:|---:|
@@ -257,21 +236,7 @@ Sum over all primes. `sym, excl. sampling of a` is the same total minus `sample_
 | `ckks_encode_encrypt_asym` | 2048 | | | | |
 | `ckks_encode_encrypt_asym` | 4096 | | | | |
 
-#### MEDIUM (VLEN=512)
-
-| Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
-|---|---:|---:|---:|---:|---:|
-| `ckks_encode_encrypt_sym` | 1024 | | | | |
-| `ckks_encode_encrypt_sym` | 2048 | | | | |
-| `ckks_encode_encrypt_sym` | 4096 | | | | |
-| sym, excl. sampling of `a` | 1024 | | | | |
-| sym, excl. sampling of `a` | 2048 | | | | |
-| sym, excl. sampling of `a` | 4096 | | | | |
-| `ckks_encode_encrypt_asym` | 1024 | | | | |
-| `ckks_encode_encrypt_asym` | 2048 | | | | |
-| `ckks_encode_encrypt_asym` | 4096 | | | | |
-
-#### HIGH (VLEN=2048)
+#### VLEN4096
 
 | Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
 |---|---:|---:|---:|---:|---:|
@@ -287,50 +252,50 @@ Sum over all primes. `sym, excl. sampling of a` is the same total minus `sample_
 
 ### Per-step breakdown (N = 4096, final configuration)
 
-Summed over the 3 primes. `(scalar)` marks steps that run the same scalar code in both versions.
+Summed over the 3 primes; each configuration with its final vector NTT and best LMUL. `(scalar)` marks steps that run the same scalar code in both versions.
 **`ckks_encode_encrypt_sym`**
 
-| Step | Scalar | LOW (LMUL=4, `kl_lazy`) | MEDIUM (LMUL=4, `kl_lazy`) | HIGH (LMUL=4, `kl_reuse`) |
-|---|---:|---:|---:|---:|
-| `sample_poly_uniform` | | | | |
-| `expand_poly_ternary` | | | | |
-| `ntt_roots_initialize` | | | | |
-| `ntt(s)` | | | | |
-| `poly_mul_mod(a*s)` | | | | |
-| `poly_neg_mod` | | | | |
-| `reduce_set_pte` | | | | |
-| `ntt(m+e)` | | | | |
-| `poly_add_mod` | | | | |
+| Step | Scalar | VLEN2048 | VLEN4096 |
+|---|---:|---:|---:|
+| `sample_poly_uniform` | | | |
+| `expand_poly_ternary` | | | |
+| `ntt_roots_initialize` | | | |
+| `ntt(s)` | | | |
+| `poly_mul_mod(a*s)` | | | |
+| `poly_neg_mod` | | | |
+| `reduce_set_pte` | | | |
+| `ntt(m+e)` | | | |
+| `poly_add_mod` | | | |
 
 **`ckks_encode_encrypt_asym`**
 
-| Step | Scalar | LOW (LMUL=4, `kl_lazy`) | MEDIUM (LMUL=4, `kl_lazy`) | HIGH (LMUL=4, `kl_reuse`) |
-|---|---:|---:|---:|---:|
-| `expand_poly_ternary(u)` | | | | |
-| `ntt_roots_initialize` | | | | |
-| `ntt(u)` | | | | |
-| `poly_mul_mod(pk1*u)` | | | | |
-| `poly_mul_mod(pk0*u)` | | | | |
-| `reduce_set_e_small` | | | | |
-| `ntt(e1)` | | | | |
-| `poly_add_mod(c1)` | | | | |
-| `reduce_set_pte` | | | | |
-| `ntt(m+e0)` | | | | |
-| `poly_add_mod(c0)` | | | | |
+| Step | Scalar | VLEN2048 | VLEN4096 |
+|---|---:|---:|---:|
+| `expand_poly_ternary(u)` | | | |
+| `ntt_roots_initialize` | | | |
+| `ntt(u)` | | | |
+| `poly_mul_mod(pk1*u)` | | | |
+| `poly_mul_mod(pk0*u)` | | | |
+| `reduce_set_e_small` | | | |
+| `ntt(e1)` | | | |
+| `poly_add_mod(c1)` | | | |
+| `reduce_set_pte` | | | |
+| `ntt(m+e0)` | | | |
+| `poly_add_mod(c0)` | | | |
 
 ### One-time setup and encoding
 
 The vector `ntt` needs a Shoup table (one value per twiddle factor) for each prime. Like the NTT roots, it depends only on the prime, so it is computed once and is **not** included in the encryption totals above. With the final configuration it costs, summed over all primes:
 
-| N | LOW (LMUL=4) | MEDIUM (LMUL=4) | HIGH (LMUL=4) |
-|---:|---:|---:|---:|
-| 1024 | | | |
-| 2048 | | | |
-| 4096 | | | |
+| N | VLEN2048 | VLEN4096 |
+|---:|---:|---:|
+| 1024 | | |
+| 2048 | | |
+| 4096 | | |
 
 The tables below are from the LMUL study.
 
-#### LOW (VLEN=128)
+#### VLEN2048
 
 | Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
 |---|---:|---:|---:|---:|---:|
@@ -341,18 +306,7 @@ The tables below are from the LMUL study.
 | `ntt_shoup_table` (setup, all primes) | 2048 | | | | |
 | `ntt_shoup_table` (setup, all primes) | 4096 | | | | |
 
-#### MEDIUM (VLEN=512)
-
-| Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
-|---|---:|---:|---:|---:|---:|
-| `ntt_shoup_table` (kernel, vs. 64-bit division) | 1024 | | | | |
-| `ntt_shoup_table` (kernel, vs. 64-bit division) | 2048 | | | | |
-| `ntt_shoup_table` (kernel, vs. 64-bit division) | 4096 | | | | |
-| `ntt_shoup_table` (setup, all primes) | 1024 | | | | |
-| `ntt_shoup_table` (setup, all primes) | 2048 | | | | |
-| `ntt_shoup_table` (setup, all primes) | 4096 | | | | |
-
-#### HIGH (VLEN=2048)
+#### VLEN4096
 
 | Function | N | Scalar (cycles) | LMUL=1 | LMUL=2 | LMUL=4 |
 |---|---:|---:|---:|---:|---:|
@@ -369,9 +323,15 @@ Encoding (`ckks_encode_base`, double-precision complex IFFT in software, no FPU)
 
 **Final recommendation (optimized NTT):** _to be determined after benchmarking ANT-V._
 
-With the final NTT, HIGH at two LMUL values (LOW and MEDIUM at their LMUL-study optimum):
+With the final NTT, each configuration at two LMUL values (LMUL = 2 and 4):
 
-| HIGH, final NTT | N = 1024 | N = 2048 | N = 4096 |
+| VLEN2048, final NTT | N = 1024 | N = 2048 | N = 4096 |
+|---|---|---|---|
+| `ntt` (vs one-shot) | | | |
+| `ckks_encode_encrypt_sym` | | | |
+| `ckks_encode_encrypt_asym` | | | |
+
+| VLEN4096, final NTT | N = 1024 | N = 2048 | N = 4096 |
 |---|---|---|---|
 | `ntt` (vs one-shot) | | | |
 | `ckks_encode_encrypt_sym` | | | |
@@ -381,13 +341,13 @@ With the final NTT, HIGH at two LMUL values (LOW and MEDIUM at their LMUL-study 
 
 Best LMUL (fewest vector cycles) for each function; one value means the same LMUL is best for all three N.
 
-| Function | LOW (VLEN=128) | MEDIUM (VLEN=512) | HIGH (VLEN=2048) |
-| --- | --- | --- | --- |
-| `poly_add_mod`, `poly_neg_mod`, `poly_mul_mod` | | | |
-| `ntt` (constant geometry) | | | |
-| `ntt_ct` (Cooley-Tukey) | | | |
-| `ckks_encode_encrypt_sym` | | | |
-| `ckks_encode_encrypt_asym` | | | |
+| Function | VLEN2048 | VLEN4096 |
+| --- | --- | --- |
+| `poly_add_mod`, `poly_neg_mod`, `poly_mul_mod` | | |
+| `ntt` (constant geometry) | | |
+| `ntt_ct` (Cooley-Tukey) | | |
+| `ckks_encode_encrypt_sym` | | |
+| `ckks_encode_encrypt_asym` | | |
 
 Summary with `kl_v1`: _to be written after benchmarking ANT-V._
 

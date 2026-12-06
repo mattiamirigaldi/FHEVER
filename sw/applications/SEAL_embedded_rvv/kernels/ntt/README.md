@@ -46,7 +46,7 @@ The default is set in `rvv_ntt.h`.
   `../../scalar_ref.c`) and reported in the row group `ntt`:
 
   ```bash
-  for c in LOW MEDIUM HIGH; do
+  for c in VLEN2048 VLEN4096; do
       scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config $c --lmul "1 2 4" \
           --benches ntt_variants --results seal_bench_results/ntt_variants_$c &
   done; wait
@@ -66,45 +66,45 @@ LMUL = 1, 2, 4. The last number in each cell is cycles per butterfly.
 
 **N = 1024** (5,120 butterflies). Cells: vector cycles (speedup over the balanced / fast scalar NTT, cycles per butterfly).
 
-| Variant | LOW (VLEN=128) | MEDIUM (VLEN=512) | HIGH (VLEN=2048) |
-|---|---:|---:|---:|
-| `kl_v1` | | | |
-| `kl_reuse` | | | |
-| `kl_lazy` | | | |
-| `ct` | | | |
-| scalar balanced (library default) | | | |
-| scalar fast | | | |
+| Variant | VLEN2048 | VLEN4096 |
+|---|---:|---:|
+| `kl_v1` | | |
+| `kl_reuse` | | |
+| `kl_lazy` | | |
+| `ct` | | |
+| scalar balanced (library default) | | |
+| scalar fast | | |
 
 **N = 2048** (11,264 butterflies). Cells: vector cycles (speedup over the balanced / fast scalar NTT, cycles per butterfly).
 
-| Variant | LOW (VLEN=128) | MEDIUM (VLEN=512) | HIGH (VLEN=2048) |
-|---|---:|---:|---:|
-| `kl_v1` | | | |
-| `kl_reuse` | | | |
-| `kl_lazy` | | | |
-| `ct` | | | |
-| scalar balanced (library default) | | | |
-| scalar fast | | | |
+| Variant | VLEN2048 | VLEN4096 |
+|---|---:|---:|
+| `kl_v1` | | |
+| `kl_reuse` | | |
+| `kl_lazy` | | |
+| `ct` | | |
+| scalar balanced (library default) | | |
+| scalar fast | | |
 
 **N = 4096** (24,576 butterflies). Cells: vector cycles (speedup over the balanced / fast scalar NTT, cycles per butterfly).
 
-| Variant | LOW (VLEN=128) | MEDIUM (VLEN=512) | HIGH (VLEN=2048) |
-|---|---:|---:|---:|
-| `kl_v1` | | | |
-| `kl_reuse` | | | |
-| `kl_lazy` | | | |
-| `ct` | | | |
-| scalar balanced (library default) | | | |
-| scalar fast | | | |
+| Variant | VLEN2048 | VLEN4096 |
+|---|---:|---:|
+| `kl_v1` | | |
+| `kl_reuse` | | |
+| `kl_lazy` | | |
+| `ct` | | |
+| scalar balanced (library default) | | |
+| scalar fast | | |
 
 At N = 4096 the optimizations give, against `kl_v1`:
 
-| | LOW | MEDIUM | HIGH |
-|---|---:|---:|---:|
-| `kl_reuse` (twiddles in registers) | | | |
-| `kl_lazy` (+ lazy reduction) | | | |
-| best speedup over the balanced scalar NTT | | | |
-| best speedup over the fast scalar NTT | | | |
+| | VLEN2048 | VLEN4096 |
+|---|---:|---:|
+| `kl_reuse` (twiddles in registers) | | |
+| `kl_lazy` (+ lazy reduction) | | |
+| best speedup over the balanced scalar NTT | | |
+| best speedup over the fast scalar NTT | | |
 
 _Analysis: to be written after benchmarking ANT-V._
 

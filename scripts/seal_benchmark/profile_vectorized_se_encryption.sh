@@ -15,14 +15,14 @@
 #   3. writes REPORT.md (results tables) in the results folder.
 #
 # Usage:
-#   profile_vectorized_se_encryption.sh --config LOW --lmul "1 2 4" --ntt kl_lazy
-#   profile_vectorized_se_encryption.sh --config HIGH --lmul 2 --ntt kl_reuse -n 1024 --benches kernels
+#   profile_vectorized_se_encryption.sh --config VLEN2048 --lmul "1 2 4" --ntt kl_lazy
+#   profile_vectorized_se_encryption.sh --config VLEN4096 --lmul 2 --ntt kl_reuse -n 1024 --benches kernels
 #   profile_vectorized_se_encryption.sh --vlen 1024 --lmul 4
 #   profile_vectorized_se_encryption.sh --report-only <RESULTS_DIR>
 #
 # Options:
-#   -c, --config NAME     ANT-V preset: LOW (VLEN 128), MEDIUM (VLEN 512),
-#                         HIGH (VLEN 2048); see CONFIGS in common.sh
+#   -c, --config NAME     ANT-V preset: VLEN2048 or VLEN4096 (VLEN in bits);
+#                         see CONFIGS in common.sh
 #   --vlen W              custom ANT-V configuration: VLEN = W bits (power of
 #                         two); with --config, overrides the preset's VLEN.
 #                         Named VLEN<W> unless --config gives a name.
@@ -120,7 +120,7 @@ if [[ -n "$CFG" ]] && preset=$(config_params "$CFG"); then
     }
     VLEN=${VLEN:-$p_vlen}
 fi
-[[ -n "$VLEN" ]] || { echo "give --config LOW|MEDIUM|HIGH or --vlen (see --help)" >&2; exit 1; }
+[[ -n "$VLEN" ]] || { echo "give --config VLEN2048|VLEN4096 or --vlen (see --help)" >&2; exit 1; }
 [[ "$VLEN" =~ ^[0-9]+$ ]] && (( VLEN >= 32 && (VLEN & (VLEN - 1)) == 0 )) ||
     { echo "--vlen: VLEN in bits, a power of two >= 32, e.g. 128" >&2; exit 1; }
 CFG=${CFG:-VLEN$VLEN}
@@ -129,7 +129,9 @@ NTT_DEF=""
 if [[ -n "$NTT" ]]; then
     NTT=${NTT,,}
     [[ "$NTT" =~ ^(kl_v1|kl_reuse|kl_lazy)$ ]] || { echo "--ntt: kl_v1, kl_reuse or kl_lazy" >&2; exit 1; }
-    NTT_DEF="-DRVV_NTT=RVV_NTT_${NTT^^}"
+    ntt_macro=${NTT^^}
+    [[ "$ntt_macro" == KL_V1 ]] && ntt_macro=KL   # rvv_ntt.h: RVV_NTT_KL is "kl_v1"
+    NTT_DEF="-DRVV_NTT=RVV_NTT_$ntt_macro"
 fi
 for b in $BENCHES; do
     for part in ${b//+/ }; do

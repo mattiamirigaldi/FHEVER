@@ -1,11 +1,10 @@
 # SEAL-Embedded on X-HEEP: cve2 vs ANT-V
 
-This project accelerates the CKKS encryption of [SEAL-Embedded](https://github.com/microsoft/SEAL-Embedded) on X-HEEP with [ANT-V](https://github.com/edge-group-polito/ANT-V), the cve2 core extended with a subset of the RISC-V vector extension, and compares it with the scalar cve2 (CV32E20). It measures the speed-up in Verilator for three ANT-V sizes, and their area and timing on FPGA (ZCU104) and ASIC (TSMC 65 nm):
+This project accelerates the CKKS encryption of [SEAL-Embedded](https://github.com/microsoft/SEAL-Embedded) on X-HEEP with [ANT-V](https://github.com/edge-group-polito/ANT-V), the cve2 core extended with a subset of the RISC-V vector extension, and compares it with the scalar cve2 (CV32E20). It measures the speed-up in Verilator for two ANT-V sizes, and their area and timing on FPGA (ZCU104) and ASIC (TSMC 65 nm):
 
 - CVE2: scalar baseline, `RV32VX=0`;
-- LOW: ANT-V, VLEN 128;
-- MEDIUM: ANT-V, VLEN 512;
-- HIGH: ANT-V, VLEN 2048.
+- VLEN2048: ANT-V, VLEN 2048 (vector registers: 32 × 256 B = 8 KiB of SRAM);
+- VLEN4096: ANT-V, VLEN 4096 (vector registers: 32 × 512 B = 16 KiB of SRAM).
 
 The presets are defined once in `scripts/seal_benchmark/common.sh` (`CONFIGS`) and passed to `make mcu-gen CPU=cv32e20 RV32VX=<0|1> VLEN=<bits>`.
 
@@ -13,14 +12,14 @@ The presets are defined once in `scripts/seal_benchmark/common.sh` (`CONFIGS`) a
 
 | Task | Command | Details |
 |---|---|---|
-| Build the Verilator model (LOW shown) | `make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=128`<br>`make verilator-sim` | [xheep_integration.md](docs/applications/seal-embedded/xheep_integration.md) |
+| Build the Verilator model (VLEN2048 shown) | `make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=2048`<br>`make verilator-sim` | [xheep_integration.md](docs/applications/seal-embedded/xheep_integration.md) |
 | Run an application | `make app PROJECT=SEAL_embedded_rvv ARCH=rv32imczve32x_zicsr`<br>`build/openhwgroup.org_systems_core-v-mini-mcu_0/sim-verilator/Vtestharness +firmware=sw/build/main.hex` | [SEAL_embedded_rvv/README.md](sw/applications/SEAL_embedded_rvv/README.md) |
 | Scalar profile of the library (CVE2) | `scripts/seal_benchmark/seal_embedded_profile.sh -n "1024 2048 4096" -v "balanced fast"` | [scalar_profiling.md](docs/applications/seal-embedded/scalar_profiling.md), [script](scripts/seal_benchmark/seal_embedded_profile.sh), §2 |
-| Vector benchmark (encryption + kernels), one ANT-V configuration | `scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config LOW --lmul "1 2 4" --ntt kl_lazy` | [rvv_profiling.md](docs/vector%20coprocessors/rvv_profiling.md), [script](scripts/seal_benchmark/profile_vectorized_se_encryption.sh), §3 |
-| FPGA: implement one design (LOW shown) | `make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=128`<br>`make vivado-fpga FPGA_BOARD=zcu104` | [fpga_REPORT.md](docs/vector%20coprocessors/implementation/fpga/fpga_REPORT.md) |
-| FPGA: all configurations | `scripts/fpga_eval/run_fpga_eval.sh CVE2 LOW MEDIUM HIGH` | [fpga_REPORT.md](docs/vector%20coprocessors/implementation/fpga/fpga_REPORT.md), [script](scripts/fpga_eval/run_fpga_eval.sh), §5 |
-| ASIC: synthesize one design at one period | `PERIODS_ANTV=13 scripts/asic_eval/run_asic_eval.sh LOW` | [DC scripts](scripts/synthesis/dc_shell/), §4 |
-| ASIC: all configurations | `scripts/asic_eval/run_asic_eval.sh CVE2 LOW MEDIUM HIGH` | [asic_REPORT.md](docs/vector%20coprocessors/implementation/asic/asic_REPORT.md), [script](scripts/asic_eval/run_asic_eval.sh), §4 |
+| Vector benchmark (encryption + kernels), one ANT-V configuration | `scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config VLEN2048 --lmul "1 2 4" --ntt kl_lazy` | [rvv_profiling.md](docs/vector%20coprocessors/rvv_profiling.md), [script](scripts/seal_benchmark/profile_vectorized_se_encryption.sh), §3 |
+| FPGA: implement one design (VLEN2048 shown) | `make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=2048`<br>`make vivado-fpga FPGA_BOARD=zcu104` | [fpga_REPORT.md](docs/vector%20coprocessors/implementation/fpga/fpga_REPORT.md) |
+| FPGA: all configurations (CVE2, VLEN2048, VLEN4096) | `scripts/fpga_eval/run_fpga_eval.sh` | [fpga_REPORT.md](docs/vector%20coprocessors/implementation/fpga/fpga_REPORT.md), [script](scripts/fpga_eval/run_fpga_eval.sh), §5 |
+| ASIC: synthesize one design at one period | `PERIODS_ANTV=13 scripts/asic_eval/run_asic_eval.sh VLEN2048` | [DC scripts](scripts/synthesis/dc_shell/), §4 |
+| ASIC: all configurations (CVE2, VLEN2048, VLEN4096) | `scripts/asic_eval/run_asic_eval.sh` | [asic_REPORT.md](docs/vector%20coprocessors/implementation/asic/asic_REPORT.md), [script](scripts/asic_eval/run_asic_eval.sh), §4 |
 
 All commands run from the repository root.
 
@@ -51,7 +50,7 @@ Every firmware of the benchmarks prints its peak heap use as `HEAP,<peak>,<size>
 Generate X-HEEP with the cve2 core and 16 memory banks, with ANT-V's vector extension on or off, then build the model:
 
 ```bash
-make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=512   # ANT-V, VLEN 512
+make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=1 VLEN=2048  # ANT-V, VLEN 2048
 make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 RV32VX=0            # scalar cve2
 make verilator-sim
 ```
@@ -105,15 +104,14 @@ The method and the results are explained in [docs/applications/seal-embedded/sca
 This benchmark compares the vector (RVV, ANT-V) and scalar versions of the whole encryption (symmetric and asymmetric, with per-step breakdown) and of every sub-kernel (`poly_add_mod`, `poly_neg_mod`, `poly_mul_mod`, NTTs), for **one** ANT-V configuration. Both versions run in the same firmware on the same core, so the scalar columns are the library on ANT-V's scalar (cve2) pipeline:
 
 ```bash
-scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config LOW    --lmul "1 2 4" --ntt kl_lazy
-scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config MEDIUM --lmul "1 2 4" --ntt kl_lazy
-scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config HIGH   --lmul "1 2 4" --ntt kl_reuse
+scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config VLEN2048 --lmul "1 2 4" --ntt kl_lazy
+scripts/seal_benchmark/profile_vectorized_se_encryption.sh --config VLEN4096 --lmul "1 2 4" --ntt kl_lazy
 scripts/seal_benchmark/profile_vectorized_se_encryption.sh --vlen 1024 --lmul 4
 ```
 
 | Option | Meaning |
 |---|---|
-| `--config NAME` | ANT-V preset: `LOW` (VLEN 128), `MEDIUM` (VLEN 512), `HIGH` (VLEN 2048) |
+| `--config NAME` | ANT-V preset: `VLEN2048` (VLEN 2048) or `VLEN4096` (VLEN 4096), see `CONFIGS` in `scripts/seal_benchmark/common.sh` |
 | `--vlen W` | custom configuration: VLEN = W bits (power of two); with `--config`, overrides its VLEN |
 | `--lmul "L..."` | LMUL values: 1, 2, 4 (default 4) |
 | `--ntt V` | vector NTT of the encryption: `kl_v1`, `kl_reuse`, `kl_lazy` (default: the one set in `kernels/ntt/rvv_ntt.h`) |
@@ -131,34 +129,45 @@ The firmware and the measured operations are described in [sw/applications/SEAL_
 
 ## 4. ASIC synthesis
 
-This step reports area and timing with Synopsys Design Compiler in TSMC 65 nm LP, for X-HEEP + CVE2 and X-HEEP + ANT-V LOW / MEDIUM / HIGH, at several clock periods:
+This step reports area and timing with Synopsys Design Compiler in TSMC 65 nm LP, for X-HEEP + CVE2 and X-HEEP + ANT-V VLEN2048 / VLEN4096, at several clock periods:
 
 ```bash
-scripts/asic_eval/run_asic_eval.sh CVE2 LOW MEDIUM HIGH
-scripts/asic_eval/run_asic_eval.sh CVE2 LOW              # subset
-ELAB_ONLY=1 scripts/asic_eval/run_asic_eval.sh LOW       # only check that the RTL elaborates
+scripts/asic_eval/run_asic_eval.sh                          # all: CVE2 VLEN2048 VLEN4096
+scripts/asic_eval/run_asic_eval.sh CVE2 VLEN4096            # subset, in that order
+RESULTS_DIR=synth_reports/asic_results/<run> scripts/asic_eval/run_asic_eval.sh VLEN4096   # add to an existing run
+ELAB_ONLY=1 scripts/asic_eval/run_asic_eval.sh VLEN2048     # only check that the RTL elaborates
 scripts/asic_eval/run_asic_eval.sh --report-only synth_reports/asic_results/<run>
 ```
 
+The configurations (`make mcu-gen` parameters) are set in `HWPARAMS` at the top of the script.
+
 **Main environment variables:**
 - `PERIODS_ANTV` (ns, default `15 14.5 14 13.5 13`) and `PERIODS_CVE2` (ns, default `14 10`);
-- `MAX_JOBS` / `MAX_JOBS_HIGH`: parallel compiles;
-- `DC_CORES`;
-- `DC_INIT`: the script that puts `dc_shell-t` in `PATH`.
+- `MAX_JOBS` (default 3): parallel DC compiles per configuration; `MAX_JOBS_<CFG>` overrides it for one configuration, e.g. `MAX_JOBS_VLEN4096=1`;
+- `DC_CORES` (default 8): cores per DC compile;
+- `DC_INIT`: the script that puts `dc_shell-t` in `PATH`;
+- `RESULTS_DIR` (default `synth_reports/asic_results/<date>`), `CONDA_ENV` (default `core-v-mini-mcu`);
+- `ELAB_ONLY=1`: stop after the DC elaboration of each configuration;
+- `REF_PERIOD` (ns, default 14): reference clock period of the area and overhead tables of `REPORT.md` (read by `scripts/asic_eval/make_report.py`).
 
 **Output.** `synth_reports/asic_results/<date>/`, containing `REPORT.md`, `results.json` and `results.csv`. The DC scripts are in `scripts/synthesis/dc_shell/`, and the results in [docs/vector coprocessors/implementation/asic/asic_REPORT.md](docs/vector%20coprocessors/implementation/asic/asic_REPORT.md).
 
 ## 5. FPGA synthesis
 
-This step runs Vivado implementation on the ZCU104 (area and timing) for X-HEEP + CVE2 and X-HEEP + ANT-V LOW / MEDIUM / HIGH:
+This step runs Vivado implementation on the ZCU104 (area and timing) for X-HEEP + CVE2 and X-HEEP + ANT-V VLEN2048 / VLEN4096:
 
 ```bash
-scripts/fpga_eval/run_fpga_eval.sh CVE2 LOW MEDIUM HIGH
-scripts/fpga_eval/run_fpga_eval.sh CVE2 HIGH              # subset
+scripts/fpga_eval/run_fpga_eval.sh                          # all: CVE2 VLEN2048 VLEN4096
+scripts/fpga_eval/run_fpga_eval.sh VLEN4096 CVE2            # subset, in that order
+RESULTS_DIR=fpga_results/<run> scripts/fpga_eval/run_fpga_eval.sh CVE2   # add to an existing run
 scripts/fpga_eval/run_fpga_eval.sh --report-only fpga_results/<run>
 ```
 
+The configurations (`make mcu-gen` parameters) are set in `HWPARAMS` at the top of the script.
+
 **Main environment variables:**
+- `RESULTS_DIR` (default `fpga_results/<date>`);
+- `CONDA_ENV` (default `core-v-mini-mcu`);
 - `VIVADO_SETTINGS` (default Vivado 2022.2);
 - `KEEP_DCP=0`, to skip archiving the routed checkpoints.
 
