@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # =============================================================================
-# FPGA (ZCU104) area/timing evaluation of X-HEEP + Vicuna (LOW/MEDIUM/HIGH)
-# and of the X-HEEP + CVE2-V baseline (no Vicuna).
+# FPGA (ZCU104) area/timing evaluation of X-HEEP + CVE2 (scalar baseline,
+# RV32VX=0) and of X-HEEP + ANT-V VLEN2048/VLEN4096 (CVE2 with the integrated
+# RVV subset, RV32VX=1, VLEN set in the presets below). ANT-V's vector
+# register file is mapped in the SoC SRAM: the vector logic lives inside the
+# CPU instance (cpu_subsystem_i), there is no separate coprocessor, X_EXT=0.
 #
 # Usage (from anywhere, ideally inside tmux):
-#   scripts/fpga_eval/run_fpga_eval.sh                 # LOW MEDIUM CVE2V HIGH
-#   scripts/fpga_eval/run_fpga_eval.sh LOW HIGH        # subset, in that order
-#   RESULTS_DIR=fpga_results/<run> scripts/fpga_eval/run_fpga_eval.sh CVE2V   # add to an existing run
+#   scripts/fpga_eval/run_fpga_eval.sh                 # CVE2 VLEN2048 VLEN4096
+#   scripts/fpga_eval/run_fpga_eval.sh VLEN4096 CVE2   # subset, in that order
+#   RESULTS_DIR=fpga_results/<run> scripts/fpga_eval/run_fpga_eval.sh CVE2   # add to an existing run
 #   scripts/fpga_eval/run_fpga_eval.sh --report-only fpga_results/<run>
 #
 # Environment overrides:
 #   RESULTS_DIR      results folder (default: <repo>/fpga_results/<timestamp>)
 #   CONDA_ENV        conda env providing fusesoc (default: core-v-mini-mcu)
 #   VIVADO_SETTINGS  Vivado settings64.sh (default: /eda/xilinx/2022.2/...)
-#   CVE2V_WT         git worktree used for the CVE2-V build
-#                    (default: <repo>/../x-heep-seal-embedded-cve2v)
 #   KEEP_DCP=0       do not archive the routed checkpoint (34 MB+ each)
 #
-# Each configuration is built from a clean tree (make clean-all). The script
-# continues with the next configuration if one fails, and regenerates
-# <RESULTS_DIR>/REPORT.md after every configuration.
+# Each configuration is built from a clean tree (make clean-all), all in this
+# tree. The script continues with the next configuration if one fails, and
+# regenerates <RESULTS_DIR>/REPORT.md after every configuration.
 # =============================================================================
 set -uo pipefail
 
@@ -30,35 +31,38 @@ CORE_DIR=build/openhwgroup.org_systems_core-v-mini-mcu_0/${BOARD}-vivado
 RUNS_DIR=$CORE_DIR/openhwgroup.org_systems_core-v-mini-mcu_0.runs
 DCP_REL=$RUNS_DIR/impl_1/xilinx_core_v_mini_mcu_wrapper_routed.dcp
 BIT_REL=$CORE_DIR/openhwgroup.org_systems_core-v-mini-mcu_0.bit
+PKG=hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv
 
-CVE2V_REV=25e43694d4731ad4991cffcb75469fde2a347d70   # tip of tmp-vectorized-seal (= 737bf9b^)
-CVE2V_WT="${CVE2V_WT:-$(dirname "$REPO")/x-heep-seal-embedded-cve2v}"
-CVE2V_VLEN=2048
 CONDA_ENV="${CONDA_ENV:-core-v-mini-mcu}"
 VIVADO_SETTINGS="${VIVADO_SETTINGS:-/eda/xilinx/2022.2/Vivado/2022.2/settings64.sh}"
 KEEP_DCP="${KEEP_DCP:-1}"
 
 # ----------------------------------------------------------------------------- configurations
-# Vicuna parameters (passed to BOTH `make config-vicuna` and `make mcu-gen`,
-# because mcu-gen depends on config-vicuna and would otherwise regenerate
-# vproc_config.sv with the Makefile defaults).
-# HIGH: VMEM_W=32 instead of 512 (XIF_MEM_W is fixed to 32 -> $fatal otherwise).
-declare -A VPARAMS=(
-  [LOW]="VPROC_CONFIG=compact VREG_W=128 VPORT_POLICY=some TARGET_TECH=fpga"
-  [MEDIUM]="VPROC_CONFIG=dual VREG_W=512 VPORT_POLICY=few TARGET_TECH=fpga"
-  [HIGH]="VPROC_CONFIG=triple VREG_W=2048 VMEM_W=32 VPORT_POLICY=some TARGET_TECH=fpga"
+# Hardware parameters of each configuration, passed to `make mcu-gen` after
+# COMMON_PARAMS (mcu_gen.py writes RV32VX and VLEN into core_v_mini_mcu_pkg.sv).
+# Change the ANT-V vector lengths here. VLEN is in bits; the 32 vector
+# registers (32 x VLEN bits) live in the 64 KiB `vrf` section of the SoC SRAM,
+# so VLEN <= 16384. CVE2 passes no VLEN: it is unused with RV32VX=0.
+COMMON_PARAMS="CPU=cv32e20 MEMORY_BANKS=16"
+declare -A HWPARAMS=(
+  [CVE2]="RV32VX=0"
+  [VLEN2048]="RV32VX=1 VLEN=2048"
+  [VLEN4096]="RV32VX=1 VLEN=4096"
 )
-declare -A EXP_PIPES=([LOW]=1 [MEDIUM]=2 [HIGH]=3)
-declare -A DESC=(
-  [LOW]="Vicuna LOW: compact preset (1 pipeline, 32-bit), VLEN=128, CV32E40X host with X-IF"
-  [MEDIUM]="Vicuna MEDIUM: dual preset (2 pipelines), VLEN=512, VPORT_POLICY=few, CV32E40X host with X-IF"
-  [HIGH]="Vicuna HIGH: triple preset (3 pipelines), VLEN=2048, VPORT_POLICY=some (1024-bit ALU and MUL pipelines), VMEM_W=32, CV32E40X host with X-IF"
-  [CVE2V]="Baseline: CVE2 with vector extension (cve2_xif_wrapper, RV32VX=1, VLEN=${CVE2V_VLEN}), no Vicuna"
-)
-declare -A NOTE=(
-  [HIGH]="VMEM_W=32: the X-IF memory interface (XIF_MEM_W) is fixed to 32 bits"
-  [CVE2V]="commit ${CVE2V_REV:0:7} (tmp-vectorized-seal)"
-)
+ALL_CONFIGS=(CVE2 VLEN2048 VLEN4096)   # default run order
+
+# value of KEY in the presets of configuration CFG (empty if not set)
+pval() {  # pval <key> [cfg]
+  local kv
+  for kv in ${HWPARAMS[${2:-$CFG}]}; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done
+}
+
+declare -A DESC=([CVE2]="Baseline: scalar CVE2 (cv32e20, RV32VX=0), no vector extension")
+for c in "${ALL_CONFIGS[@]}"; do
+  [ "$c" = CVE2 ] && continue
+  DESC[$c]="ANT-V $c: CVE2 with integrated RVV subset (RV32VX=1), VLEN=$(pval VLEN $c), vector register file in SoC SRAM"
+done
+declare -A NOTE=()
 
 # ----------------------------------------------------------------------------- helpers
 ts()   { date '+%Y-%m-%d %H:%M:%S'; }
@@ -79,9 +83,9 @@ run() {
 write_meta() {  # write_meta <status>
   local cmds; cmds="$(printf '%s\n' "${CMDS[@]}")"
   M_NAME="$CFG" M_STATUS="$1" M_DESC="${DESC[$CFG]}" M_NOTE="${NOTE[$CFG]:-}" \
-  M_PARAMS="${VPARAMS[$CFG]:-CPU=cv32e20 MEMORY_BANKS=16 VLEN=$CVE2V_VLEN RV32VX=1}" \
-  M_CMDS="$cmds" M_REV="$GIT_REV" M_DIRTY="$GIT_DIRTY" M_DIFF="$GIT_DIFF_SHA" \
-  M_START="$START" M_END="$(ts)" M_DUR="$(( ( $(date +%s) - START_S ) / 60 ))" M_TREE="$TREE" \
+  M_PARAMS="$COMMON_PARAMS ${HWPARAMS[$CFG]}" \
+  M_CMDS="$cmds" M_REV="$MAIN_REV" M_DIRTY="$MAIN_DIRTY" M_DIFF="$MAIN_DIFF_SHA" \
+  M_START="$START" M_END="$(ts)" M_DUR="$(( ( $(date +%s) - START_S ) / 60 ))" M_TREE="$REPO" \
   python3 - "$OUT/meta.json" <<'EOF'
 import json, os, sys
 e = os.environ
@@ -95,40 +99,46 @@ json.dump({
 EOF
 }
 
-# Value of "parameter ... NAME = value;" in vproc_config.sv
-vcfg_get() { grep -E "parameter .*\b$1\b[^=]*=" "$2" | head -1 | sed -E 's/^[^=]*= *([^;]*);.*/\1/'; }
-
-check_vproc_config() {  # check_vproc_config <file>
-  local f=$1 vreg pipes
-  local want_vreg; want_vreg=$(sed -E 's/.*VREG_W=([0-9]+).*/\1/' <<<"${VPARAMS[$CFG]}")
-  vreg=$(vcfg_get VREG_W "$f"); pipes=$(vcfg_get PIPE_CNT "$f")
-  if [ "$vreg" != "$want_vreg" ] || [ "$pipes" != "${EXP_PIPES[$CFG]}" ]; then
-    log "  vproc_config.sv mismatch: VREG_W=$vreg (want $want_vreg), PIPE_CNT=$pipes (want ${EXP_PIPES[$CFG]})"
+# the generated package must carry the requested CPU / RV32VX / VLEN
+check_pkg() {
+  local rv vlen; rv=$(pval RV32VX); vlen=$(pval VLEN)
+  if ! grep -qE "\bCpuType = cv32e20;" $PKG || ! grep -qE "\bRV32VX = 1'b${rv};" $PKG \
+     || { [ -n "$vlen" ] && ! grep -qE "\bVLEN = ${vlen};" $PKG; }; then
+    log "  $PKG does not match CPU=cv32e20 RV32VX=$rv${vlen:+ VLEN=$vlen}:"
+    log "    $(grep -hE '\b(CpuType|RV32VX|VLEN) =' $PKG | tr -s ' ' | tr '\n' ' ')"
     return 1
   fi
-  log "  vproc_config.sv OK: VREG_W=$vreg PIPE_CNT=$pipes PIPE_W=$(vcfg_get PIPE_W "$f")"
+  log "  core_v_mini_mcu_pkg.sv OK: CpuType=cv32e20 RV32VX=$rv${vlen:+ VLEN=$vlen}"
 }
 
-# Decode the first "Parameter VREG_W bound to: 32'b..." of the synthesis log
-synth_vreg_w() {
-  local b; b=$(grep -m1 "Parameter VREG_W bound to" "$1" | sed -E "s/.*'b([01]+).*/\1/")
-  [ -n "$b" ] && echo $((2#$b))
+# ANT-V presence in the synthesized design. Informative only (never fails the
+# build): the ANT-V RTL is not vendored in hw/vendor yet. With RV32VX=1 the
+# CPU should contain ANT-V's vector register-file interface (cve2_vrf_interface).
+check_antv() {
+  [ "$(pval RV32VX)" = 1 ] || return 0
+  local n; n=$(python3 -c "import json;print(json.load(open('$OUT/metrics/metrics.json')).get('n_antv_instances', 0))" 2>/dev/null)
+  if grep -q "synthesizing module 'cve2_vrf_interface" "$OUT/logs/synth_runme.log" 2>/dev/null; then
+    log "  verified: ANT-V vector modules synthesized (cve2_vrf_interface; ${n:-?} ANT-V module instances in the routed netlist)"
+  else
+    log "  NOTE: cve2_vrf_interface not synthesized (ANT-V RTL not vendored?)"
+    NOTE[$CFG]="RV32VX=1 but no ANT-V cve2_vrf_interface in the synthesis log"
+  fi
 }
 
-collect() {  # collect results of a finished (or failed) vivado build in $TREE
+collect() {  # collect results of a finished (or failed) vivado build in $REPO
   mkdir -p "$OUT/logs" "$OUT/vivado_reports" "$OUT/metrics"
-  cp -f "$TREE/buildvivado.log" "$OUT/logs/" 2>/dev/null
-  cp -f "$TREE/$RUNS_DIR/synth_1/runme.log" "$OUT/logs/synth_runme.log" 2>/dev/null
-  cp -f "$TREE/$RUNS_DIR/impl_1/runme.log"  "$OUT/logs/impl_runme.log"  2>/dev/null
-  cp -f "$TREE"/$RUNS_DIR/impl_1/*.rpt "$TREE"/$RUNS_DIR/synth_1/*.rpt "$OUT/vivado_reports/" 2>/dev/null
+  cp -f "$REPO/buildvivado.log" "$OUT/logs/" 2>/dev/null
+  cp -f "$REPO/$RUNS_DIR/synth_1/runme.log" "$OUT/logs/synth_runme.log" 2>/dev/null
+  cp -f "$REPO/$RUNS_DIR/impl_1/runme.log"  "$OUT/logs/impl_runme.log"  2>/dev/null
+  cp -f "$REPO"/$RUNS_DIR/impl_1/*.rpt "$REPO"/$RUNS_DIR/synth_1/*.rpt "$OUT/vivado_reports/" 2>/dev/null
   grep -h "^ERROR" "$OUT"/logs/*runme.log "$OUT/logs/buildvivado.log" 2>/dev/null | sort -u | head -50 > "$OUT/logs/errors.txt"
 
-  local dcp="$TREE/$DCP_REL"
+  local dcp="$REPO/$DCP_REL"
   if [ ! -f "$dcp" ] || [ "$dcp" -ot "$OUT/.start" ]; then
     log "  no fresh routed checkpoint -> implementation FAILED (first errors below)"
     head -5 "$OUT/logs/errors.txt"
     # If synthesis completed, keep post-synthesis utilization (e.g. design does not fit)
-    local sdcp="$TREE/$RUNS_DIR/synth_1/xilinx_core_v_mini_mcu_wrapper.dcp"
+    local sdcp="$REPO/$RUNS_DIR/synth_1/xilinx_core_v_mini_mcu_wrapper.dcp"
     if [ -f "$sdcp" ] && [ ! "$sdcp" -ot "$OUT/.start" ]; then
       log "  synthesis checkpoint present -> extracting post-synthesis utilization"
       vivado -mode batch -nojournal -nolog -source "$SELF_DIR/extract_metrics.tcl" \
@@ -138,8 +148,8 @@ collect() {  # collect results of a finished (or failed) vivado build in $TREE
     return 1
   fi
   [ "$KEEP_DCP" = 1 ] && cp -f "$dcp" "$OUT/"
-  if [ -f "$TREE/$BIT_REL" ] && [ ! "$TREE/$BIT_REL" -ot "$OUT/.start" ]; then
-    cp -f "$TREE/$BIT_REL" "$OUT/"
+  if [ -f "$REPO/$BIT_REL" ] && [ ! "$REPO/$BIT_REL" -ot "$OUT/.start" ]; then
+    cp -f "$REPO/$BIT_REL" "$OUT/"
   else
     log "  WARNING: no fresh bitstream (metrics still extracted from routed dcp)"
   fi
@@ -156,61 +166,25 @@ collect() {  # collect results of a finished (or failed) vivado build in $TREE
   return 0
 }
 
-# ----------------------------------------------------------------------------- builds
-build_vicuna() {
-  TREE=$REPO; cd "$REPO" || return 1
+# ----------------------------------------------------------------------------- build
+build_config() {
+  cd "$REPO" || return 1
   # shellcheck disable=SC2206
-  local P=(${VPARAMS[$CFG]})
-  run clean        make clean-all || return 1
-  [ -d build ] && { log "  build/ still exists after clean-all"; return 1; }
-  run config_vicuna make config-vicuna "${P[@]}" || return 1
-  check_vproc_config hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv || return 1
-  run mcu_gen      make mcu-gen CPU=cv32e40x MEMORY_BANKS=16 X_EXT=1 "${P[@]}" || return 1
-  check_vproc_config hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv || return 1
-  grep -q "CpuType = cv32e40x" hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv || { log "  CpuType != cv32e40x"; return 1; }
-  cp hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv \
-     hw/core-v-mini-mcu/core_v_mini_mcu.sv "$OUT/"
-  local sha_before; sha_before=$(sha256sum hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv)
-  run vivado       make vivado-fpga FPGA_BOARD=$BOARD "FUSESOC_PARAM=--X_EXT=1"
-  [ "$(sha256sum hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv)" = "$sha_before" ] \
-    || { log "  vproc_config.sv changed during the build!"; return 1; }
-  collect; local crc=$?; [ $crc -eq 0 ] || return $crc
-  # cross-check with what Vivado elaborated
-  local want; want=$(sed -E 's/.*VREG_W=([0-9]+).*/\1/' <<<"${VPARAMS[$CFG]}")
-  local got;  got=$(synth_vreg_w "$OUT/logs/synth_runme.log")
-  [ "$got" = "$want" ] || { log "  synthesized VREG_W=$got != $want"; return 1; }
-  local nv; nv=$(python3 -c "import json;print(json.load(open('$OUT/metrics/metrics.json'))['n_vicuna_primitives'])")
-  [ "$nv" -gt 0 ] || { log "  no Vicuna cells in routed netlist"; return 1; }
-  log "  verified: synthesized VREG_W=$got, $nv Vicuna primitives in routed netlist"
-}
-
-build_cve2v() {
-  if [ ! -d "$CVE2V_WT" ]; then
-    log "creating git worktree $CVE2V_WT at ${CVE2V_REV:0:7}"
-    git -C "$REPO" worktree add --detach "$CVE2V_WT" "$CVE2V_REV" || return 1
-  fi
-  TREE=$CVE2V_WT; cd "$CVE2V_WT" || return 1
-  [ "$(git rev-parse HEAD)" = "$CVE2V_REV" ] || { log "  worktree is not at $CVE2V_REV"; return 1; }
-  GIT_REV=$(git rev-parse --short HEAD)
+  local P=($COMMON_PARAMS ${HWPARAMS[$CFG]})
   run clean   make clean-all || return 1
   [ -d build ] && { log "  build/ still exists after clean-all"; return 1; }
-  run mcu_gen make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 VLEN=$CVE2V_VLEN RV32VX=1 || return 1
-  # git state of the RTL that is actually built (after mcu-gen regenerated the sources)
-  GIT_DIRTY=$([ -n "$(git status --porcelain --untracked-files=no)" ] && echo 1 || echo 0)
-  GIT_DIFF_SHA=$(git diff HEAD | sha256sum | cut -c1-64)
-  log "  worktree after mcu-gen: $([ "$GIT_DIRTY" = 0 ] && echo "identical to ${CVE2V_REV:0:7}" || echo "differs from ${CVE2V_REV:0:7}")"
-  local pkg=hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv
-  grep -q "CpuType = cv32e20;" $pkg && grep -q "VLEN = $CVE2V_VLEN;" $pkg && grep -q "RV32VX = 1'b1" $pkg \
-    || { log "  generated core_v_mini_mcu_pkg.sv does not match CPU=cv32e20 VLEN=$CVE2V_VLEN RV32VX=1"; return 1; }
-  if grep -rq "vproc_core" hw/core-v-mini-mcu/*.sv hw/system/*.sv; then log "  unexpected Vicuna reference"; return 1; fi
-  cp $pkg hw/core-v-mini-mcu/core_v_mini_mcu.sv hw/core-v-mini-mcu/cpu_subsystem.sv "$OUT/"
+  run mcu_gen make mcu-gen "${P[@]}" || return 1
+  check_pkg || return 1
+  cp $PKG hw/core-v-mini-mcu/core_v_mini_mcu.sv hw/core-v-mini-mcu/cpu_subsystem.sv "$OUT/"
+  local sha_before; sha_before=$(sha256sum $PKG)
   run vivado  make vivado-fpga FPGA_BOARD=$BOARD
+  [ "$(sha256sum $PKG)" = "$sha_before" ] || { log "  core_v_mini_mcu_pkg.sv changed during the build!"; return 1; }
   collect; local crc=$?; [ $crc -eq 0 ] || return $crc
-  local nv; nv=$(python3 -c "import json;print(json.load(open('$OUT/metrics/metrics.json'))['n_vicuna_primitives'])")
-  [ "$nv" -eq 0 ] || { log "  Vicuna cells found in CVE2-V netlist"; return 1; }
-  grep -q "cve2_xif_wrapper\|cve2_vrf_interface" "$OUT/logs/synth_runme.log" \
-    || { log "  vector CVE2 modules not found in synthesis log"; return 1; }
-  log "  verified: vector CVE2 synthesized, no Vicuna cells"
+  # cross-check with what Vivado synthesized
+  grep -q "synthesizing module 'cve2_top" "$OUT/logs/synth_runme.log" \
+    || { log "  cve2_top not found in synthesis log"; return 1; }
+  log "  verified: CVE2 synthesized"
+  check_antv
 }
 
 make_report() {
@@ -222,9 +196,9 @@ if [ "${1:-}" = "--report-only" ]; then
   RESULTS_DIR="$(cd "${2:?results dir}" && pwd)"; make_report; exit 0
 fi
 
-CONFIGS=("$@"); [ ${#CONFIGS[@]} -eq 0 ] && CONFIGS=(LOW MEDIUM CVE2V HIGH)
+CONFIGS=("$@"); [ ${#CONFIGS[@]} -eq 0 ] && CONFIGS=("${ALL_CONFIGS[@]}")
 for c in "${CONFIGS[@]}"; do
-  [[ "$c" =~ ^(LOW|MEDIUM|HIGH|CVE2V)$ ]] || die "unknown configuration '$c' (LOW|MEDIUM|HIGH|CVE2V)"
+  [ -n "${HWPARAMS[$c]+x}" ] || die "unknown configuration '$c' (${ALL_CONFIGS[*]})"
 done
 
 RESULTS_DIR="${RESULTS_DIR:-$REPO/fpga_results/$(date +%Y%m%d_%H%M%S)}"
@@ -249,21 +223,19 @@ command -v vivado  >/dev/null || die "vivado not found"
 log "fusesoc: $(command -v fusesoc)   vivado: $(command -v vivado) ($(vivado -version 2>/dev/null | head -1))"
 log "results: $RESULTS_DIR"
 log "configurations: ${CONFIGS[*]}"
+for c in "${CONFIGS[@]}"; do log "  $c: make mcu-gen $COMMON_PARAMS ${HWPARAMS[$c]}"; done
 
-# --- snapshot of the main tree (the Vicuna integration is uncommitted)
+# --- snapshot of the tree (uncommitted changes are saved as a patch)
 cd "$REPO"
 MAIN_REV=$(git rev-parse --short HEAD)
 MAIN_DIRTY=$([ -n "$(git status --porcelain --untracked-files=no)" ] && echo 1 || echo 0)
 git diff HEAD > "$RESULTS_DIR/main_tree_vs_${MAIN_REV}.patch"
 MAIN_DIFF_SHA=$(sha256sum < "$RESULTS_DIR/main_tree_vs_${MAIN_REV}.patch" | cut -c1-64)
-ORIG_VCFG="$RESULTS_DIR/.orig_vproc_config.sv"
-cp hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv "$ORIG_VCFG"
-trap 'cp -f "$ORIG_VCFG" "$REPO/hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv" && echo "[$(ts)] restored original vproc_config.sv"' EXIT
 
 # --- keep the reports of whatever was built before (clean-all deletes them)
 if [ -f "$REPO/$DCP_REL" ] && [ ! -d "$RESULTS_DIR/_previous_build" ]; then
   mkdir -p "$RESULTS_DIR/_previous_build"
-  cp "$REPO"/$RUNS_DIR/impl_1/*.rpt "$REPO/hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv" "$RESULTS_DIR/_previous_build/" 2>/dev/null
+  cp "$REPO"/$RUNS_DIR/impl_1/*.rpt "$REPO/$PKG" "$RESULTS_DIR/_previous_build/" 2>/dev/null
   log "archived reports of the previous build in _previous_build/"
 fi
 
@@ -271,9 +243,8 @@ declare -A RESULT
 for CFG in "${CONFIGS[@]}"; do
   OUT="$RESULTS_DIR/$CFG"; rm -rf "$OUT"; mkdir -p "$OUT/logs"; touch "$OUT/.start"
   CMDS=(); START=$(ts); START_S=$(date +%s)
-  GIT_REV=$MAIN_REV; GIT_DIRTY=$MAIN_DIRTY; GIT_DIFF_SHA=$MAIN_DIFF_SHA
   log "==================== $CFG: ${DESC[$CFG]}"
-  if [ "$CFG" = CVE2V ]; then build_cve2v; else build_vicuna; fi
+  build_config
   rc=$?
   case $rc in
     0) RESULT[$CFG]=OK ;;

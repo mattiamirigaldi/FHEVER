@@ -1,32 +1,38 @@
 #!/usr/bin/env bash
 # =============================================================================
 # ASIC (TSMC 65 nm LP, Synopsys Design Compiler) area/timing evaluation of
-#   - X-HEEP + Vicuna LOW / MEDIUM / HIGH  (CV32E40X host, X-IF)
-#   - X-HEEP + CVE2-V baseline (CVE2 with vector extension, no Vicuna)
+#   - X-HEEP + CVE2                      (scalar baseline, RV32VX=0)
+#   - X-HEEP + ANT-V VLEN2048 / VLEN4096 (CVE2 with the integrated RVV subset,
+#                                         RV32VX=1, VLEN set in the presets below)
 # at several clock periods. Same configurations as scripts/fpga_eval.
+# ANT-V's vector register file is mapped in the SoC SRAM (`vrf` section of
+# configs/seal_embedded.hjson): the vector logic lives inside the CPU instance
+# (cpu_subsystem_i), there is no separate coprocessor and X_EXT stays 0.
 #
 # Usage (from anywhere, ideally inside tmux):
-#   scripts/asic_eval/run_asic_eval.sh                  # LOW MEDIUM CVE2V HIGH
-#   scripts/asic_eval/run_asic_eval.sh LOW CVE2V        # subset, in that order
-#   RESULTS_DIR=synth_reports/asic_results/<run> scripts/asic_eval/run_asic_eval.sh HIGH  # add to a run
+#   scripts/asic_eval/run_asic_eval.sh                  # CVE2 VLEN2048 VLEN4096
+#   scripts/asic_eval/run_asic_eval.sh CVE2 VLEN4096    # subset, in that order
+#   RESULTS_DIR=synth_reports/asic_results/<run> scripts/asic_eval/run_asic_eval.sh VLEN4096  # add to a run
 #   scripts/asic_eval/run_asic_eval.sh --report-only synth_reports/asic_results/<run>
-#   ELAB_ONLY=1 scripts/asic_eval/run_asic_eval.sh CVE2V   # only check that the RTL elaborates
+#   ELAB_ONLY=1 scripts/asic_eval/run_asic_eval.sh VLEN2048   # only check that the RTL elaborates
 #
 # Environment overrides:
 #   RESULTS_DIR     results folder (default: <repo>/synth_reports/asic_results/<timestamp>)
-#   PERIODS_VICUNA  clock periods in ns for LOW/MEDIUM/HIGH (default "15 14.5 14 13.5 13")
-#   PERIODS_CVE2V   clock periods in ns for CVE2V            (default "14 10")
-#   MAX_JOBS        parallel DC compiles per configuration     (default 3)
-#   MAX_JOBS_HIGH   parallel DC compiles for HIGH              (default 1, memory)
-#   DC_CORES        cores per DC compile                       (default 8)
+#   PERIODS_ANTV    clock periods in ns for the ANT-V configurations (default "15 14.5 14 13.5 13")
+#   PERIODS_CVE2    clock periods in ns for CVE2                     (default "14 10")
+#   MAX_JOBS        parallel DC compiles per configuration           (default 3)
+#   MAX_JOBS_<CFG>  per-configuration override, e.g. MAX_JOBS_VLEN4096=1 (default MAX_JOBS)
+#   DC_CORES        cores per DC compile                     (default 8)
 #   DC_INIT         script that puts dc_shell-t in PATH (default /eda/scripts/init_design_vision)
 #   CONDA_ENV       conda env providing fusesoc (default core-v-mini-mcu)
-#   CVE2V_WT        git worktree of the CVE2-V design (default <repo>/../x-heep-seal-embedded-cve2v)
+#   ELAB_ONLY       1 = stop after the DC elaboration of each configuration (default 0)
 #
-# Flow per configuration:
-#   make clean-all -> make config-vicuna/mcu-gen -> make asic (FuseSoC setup)
+# Flow per configuration (all configurations build in this tree):
+#   make clean-all -> make mcu-gen CPU=cv32e20 RV32VX=.. [VLEN=..] (checked:
+#   core_v_mini_mcu_pkg.sv has the requested CpuType / RV32VX / VLEN)
+#   -> make asic (FuseSoC setup)
 #   -> one DC elaboration (checked: no errors, no unresolved references,
-#      Vicuna present with the requested VREG_W / absent for CVE2V)
+#      CVE2 modules present)
 #   -> one DC compile per clock period, all starting from the same elaborated
 #      design (precompiled.ddc).
 # The script continues with the next configuration if one fails and
@@ -41,51 +47,44 @@ CORE_BUILD=build/openhwgroup.org_systems_core-v-mini-mcu_0
 SETUP_DIR=$CORE_BUILD/asic_synthesis-design_compiler
 DC_TCL=openhwgroup.org_systems_core-v-mini-mcu_0.tcl
 READ_SRC=openhwgroup.org_systems_core-v-mini-mcu_0-read-sources.tcl
+PKG=hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv
 
-CVE2V_REV=25e43694d4731ad4991cffcb75469fde2a347d70   # same commit as scripts/fpga_eval
-CVE2V_WT="${CVE2V_WT:-$(dirname "$REPO")/x-heep-seal-embedded-cve2v}"
-CVE2V_VLEN=2048
 CONDA_ENV="${CONDA_ENV:-core-v-mini-mcu}"
 DC_INIT="${DC_INIT:-/eda/scripts/init_design_vision}"
 VERIBLE_BIN=/software/x-heep/verible/v0.0-3253-gf85c768c/bin
-PERIODS_VICUNA="${PERIODS_VICUNA:-15 14.5 14 13.5 13}"
-PERIODS_CVE2V="${PERIODS_CVE2V:-14 10}"
+PERIODS_ANTV="${PERIODS_ANTV:-15 14.5 14 13.5 13}"
+PERIODS_CVE2="${PERIODS_CVE2:-14 10}"
 MAX_JOBS="${MAX_JOBS:-3}"
-MAX_JOBS_HIGH="${MAX_JOBS_HIGH:-1}"
 DC_CORES="${DC_CORES:-8}"
 ELAB_ONLY="${ELAB_ONLY:-0}"
-
-# DC flow files copied into the CVE2-V worktree (it has no TSMC65 flow)
-DC_FLOW_FILES=(dc_script.tcl set_libs.tcl set_constraints.tcl metrics_dc.tcl per_block_path_profile.tcl)
+XEXT=0   # coprocessor interface unused: no coprocessor in any configuration
 
 # ----------------------------------------------------------------------------- configurations
-# Vicuna parameters, passed to BOTH `make config-vicuna` and `make mcu-gen`
-# (mcu-gen depends on config-vicuna and would otherwise regenerate
-# vproc_config.sv with the Makefile defaults).
-# HIGH: VMEM_W=32 instead of 512 (XIF_MEM_W is fixed to 32 -> $fatal otherwise).
-# TARGET_TECH is not read by the Makefile nor by the vproc_config generator.
-# ASIC implementation options of Vicuna (hw/vendor/TU_Wien_vicuna/config.mk):
-#   VREG_TYPE=VREG_ASIC  one flip-flop register file shared by all read ports
-#                        (VREG_GENERIC keeps one copy per read/write port pair)
-#   MUL_TYPE=MUL_GENERIC no FPGA DSP primitives
-#   ASYNC_RESET=1        asynchronous rst_ni, like the rest of X-HEEP
-VASIC="VREG_TYPE=VREG_ASIC MUL_TYPE=MUL_GENERIC ASYNC_RESET=1"
-declare -A VPARAMS=(
-  [LOW]="VPROC_CONFIG=compact VREG_W=128 VPORT_POLICY=some TARGET_TECH=asic $VASIC"
-  [MEDIUM]="VPROC_CONFIG=dual VREG_W=512 VPORT_POLICY=few TARGET_TECH=asic $VASIC"
-  [HIGH]="VPROC_CONFIG=triple VREG_W=2048 VMEM_W=32 VPORT_POLICY=some TARGET_TECH=asic $VASIC"
+# Hardware parameters of each configuration, passed to `make mcu-gen` after
+# COMMON_PARAMS (mcu_gen.py writes RV32VX and VLEN into core_v_mini_mcu_pkg.sv).
+# Change the ANT-V vector lengths here. VLEN is in bits; the 32 vector
+# registers (32 x VLEN bits) live in the 64 KiB `vrf` section of the SoC SRAM,
+# so VLEN <= 16384. CVE2 passes no VLEN: it is unused with RV32VX=0.
+COMMON_PARAMS="CPU=cv32e20 MEMORY_BANKS=16"
+declare -A HWPARAMS=(
+  [CVE2]="RV32VX=0"
+  [VLEN2048]="RV32VX=1 VLEN=2048"
+  [VLEN4096]="RV32VX=1 VLEN=4096"
 )
-declare -A EXP_PIPES=([LOW]=1 [MEDIUM]=2 [HIGH]=3)
-declare -A DESC=(
-  [LOW]="Vicuna LOW: compact preset (1 pipeline, 32-bit), VLEN=128, VREG_ASIC, async reset, CV32E40X host with X-IF"
-  [MEDIUM]="Vicuna MEDIUM: dual preset (2 pipelines), VLEN=512, VPORT_POLICY=few, VREG_ASIC, async reset, CV32E40X host with X-IF"
-  [HIGH]="Vicuna HIGH: triple preset (3 pipelines), VLEN=2048, VPORT_POLICY=some (1024-bit ALU and MUL pipelines), VMEM_W=32, VREG_ASIC, async reset, CV32E40X host with X-IF"
-  [CVE2V]="Baseline: CVE2 with vector extension (RV32VX=1, VLEN=${CVE2V_VLEN}), no Vicuna"
-)
-declare -A NOTE=(
-  [HIGH]="VMEM_W=32: the X-IF memory interface (XIF_MEM_W) is fixed to 32 bits"
-  [CVE2V]="commit ${CVE2V_REV:0:7} (tmp-vectorized-seal) + TSMC65 DC flow copied from the main tree"
-)
+ALL_CONFIGS=(CVE2 VLEN2048 VLEN4096)   # default run order
+
+# value of KEY in the presets of configuration CFG (empty if not set)
+pval() {  # pval <key> [cfg]
+  local kv
+  for kv in ${HWPARAMS[${2:-$CFG}]}; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done
+}
+
+declare -A DESC=([CVE2]="Baseline: scalar CVE2 (cv32e20, RV32VX=0), no vector extension")
+for c in "${ALL_CONFIGS[@]}"; do
+  [ "$c" = CVE2 ] && continue
+  DESC[$c]="ANT-V $c: CVE2 with integrated RVV subset (RV32VX=1), VLEN=$(pval VLEN $c), vector register file in SoC SRAM"
+done
+declare -A NOTE=()
 
 # ----------------------------------------------------------------------------- helpers
 ts()   { date '+%Y-%m-%d %H:%M:%S'; }
@@ -105,10 +104,10 @@ run() {  # run <logname> <cmd...> : run in the current dir, log it, record it
 write_meta() {  # write_meta <status>
   local cmds; cmds="$(printf '%s\n' "${CMDS[@]}")"
   M_NAME="$CFG" M_STATUS="$1" M_DESC="${DESC[$CFG]}" M_NOTE="${NOTE[$CFG]:-}" \
-  M_PARAMS="${VPARAMS[$CFG]:-CPU=cv32e20 MEMORY_BANKS=16 VLEN=$CVE2V_VLEN RV32VX=1}" \
+  M_PARAMS="$COMMON_PARAMS ${HWPARAMS[$CFG]}" \
   M_PERIODS="$PERIODS" M_RUNS="$(printf '%s ' "${RUN_STATUS[@]}")" \
-  M_CMDS="$cmds" M_REV="$GIT_REV" M_DIRTY="$GIT_DIRTY" M_DIFF="$GIT_DIFF_SHA" \
-  M_START="$START" M_END="$(ts)" M_DUR="$(( ( $(date +%s) - START_S ) / 60 ))" M_TREE="$TREE" \
+  M_CMDS="$cmds" M_REV="$MAIN_REV" M_DIRTY="$MAIN_DIRTY" M_DIFF="$MAIN_DIFF_SHA" \
+  M_START="$START" M_END="$(ts)" M_DUR="$(( ( $(date +%s) - START_S ) / 60 ))" M_TREE="$REPO" \
   M_XEXT="$XEXT" M_CORES="$DC_CORES" \
   python3 - "$OUT/meta.json" <<'EOF'
 import json, os, sys
@@ -126,30 +125,26 @@ json.dump({
 EOF
 }
 
-vcfg_get() { grep -E "parameter .*\b$1\b[^=]*=" "$2" | head -1 | sed -E 's/^[^=]*= *([^;]*);.*/\1/'; }
-
-check_vproc_config() {  # check_vproc_config <file>
-  local f=$1 vreg pipes want_vreg
-  want_vreg=$(sed -E 's/.*VREG_W=([0-9]+).*/\1/' <<<"${VPARAMS[$CFG]}")
-  vreg=$(vcfg_get VREG_W "$f"); pipes=$(vcfg_get PIPE_CNT "$f")
-  local vtype mtype arst
-  vtype=$(vcfg_get VREG_TYPE "$f"); mtype=$(vcfg_get MUL_TYPE "$f"); arst=$(vcfg_get ASYNC_RESET "$f")
-  if [ "$vreg" != "$want_vreg" ] || [ "$pipes" != "${EXP_PIPES[$CFG]}" ] || [ "$vtype" != VREG_ASIC ] \
-     || [ "$mtype" != MUL_GENERIC ] || [ "$arst" != "1'b1" ]; then
-    log "  vproc_config.sv mismatch: VREG_W=$vreg (want $want_vreg), PIPE_CNT=$pipes (want ${EXP_PIPES[$CFG]}),"
-    log "    VREG_TYPE=$vtype (want VREG_ASIC), MUL_TYPE=$mtype (want MUL_GENERIC), ASYNC_RESET=$arst (want 1'b1)"
+# the generated package must carry the requested CPU / RV32VX / VLEN
+check_pkg() {
+  local rv vlen; rv=$(pval RV32VX); vlen=$(pval VLEN)
+  if ! grep -qE "\bCpuType = cv32e20;" $PKG || ! grep -qE "\bRV32VX = 1'b${rv};" $PKG \
+     || { [ -n "$vlen" ] && ! grep -qE "\bVLEN = ${vlen};" $PKG; }; then
+    log "  $PKG does not match CPU=cv32e20 RV32VX=$rv${vlen:+ VLEN=$vlen}:"
+    log "    $(grep -hE '\b(CpuType|RV32VX|VLEN) =' $PKG | tr -s ' ' | tr '\n' ' ')"
     return 1
   fi
-  log "  vproc_config.sv OK: VREG_W=$vreg PIPE_CNT=$pipes PIPE_W=$(vcfg_get PIPE_W "$f") VREG_TYPE=$vtype MUL_TYPE=$mtype ASYNC_RESET=$arst"
+  log "  core_v_mini_mcu_pkg.sv OK: CpuType=cv32e20 RV32VX=$rv${vlen:+ VLEN=$vlen}"
 }
 
 # FuseSoC setup of the asic_synthesis target + source-list fixups
 asic_setup() {
   run fusesoc_setup make asic || return 1
   [ -f "$SETUP_DIR/$READ_SRC" ] || { log "  FuseSoC setup produced no $READ_SRC"; return 1; }
-  # The behavioural cve2_clock_gate (latch + AND) of the CVE2 core would
-  # override the TSMC65 integrated clock-gate cell with the same module name.
-  sed -i '/openhwgroup_cv32e20\/rtl\/cve2_clock_gate\.sv/d' "$SETUP_DIR/$READ_SRC"
+  # The behavioural cve2_clock_gate (latch + AND) of the vendored CVE2 / ANT-V
+  # core (<vendor dir>/rtl/cve2_clock_gate.sv) would override the TSMC65
+  # integrated clock-gate cell with the same module name.
+  sed -i '/\/rtl\/cve2_clock_gate\.sv/d' "$SETUP_DIR/$READ_SRC"
   grep -q "hw/asic/tsmc65/rtl/prim_tsmc65_clk.sv" "$SETUP_DIR/$READ_SRC" \
     || { log "  TSMC65 primitives missing from the source list"; return 1; }
   cp "$SETUP_DIR/$READ_SRC" "$OUT/"
@@ -175,14 +170,27 @@ dc_elaborate() {
   log "  elaboration OK (no errors, no unresolved references)"
 }
 
+# ANT-V presence in the elaborated design. Informative only (never fails the
+# build): the ANT-V RTL is not vendored in hw/vendor yet. With RV32VX=1 the
+# CPU should contain ANT-V's vector register-file interface (cve2_vrf_interface).
+check_antv() {
+  [ "$(pval RV32VX)" = 1 ] || return 0
+  if grep -q "cve2_vrf_interface" "$OUT/elab/reference_elab.rpt" 2>/dev/null; then
+    log "  verified: ANT-V vector modules elaborated (cve2_vrf_interface found)"
+  else
+    log "  NOTE: no cve2_vrf_interface in the elaborated design (ANT-V RTL not vendored?)"
+    NOTE[$CFG]="RV32VX=1 but no ANT-V cve2_vrf_interface in the elaborated design"
+  fi
+}
+
 # compile one clock period in its own copy of the setup dir (runs in background)
 dc_compile() {  # dc_compile <period>
   local T=$1 rd="$CORE_BUILD/asic_T$1" od="$OUT/T$1"
   rm -rf "$rd" "$od"; mkdir -p "$rd" "$od"
-  ( cd "$SETUP_DIR" && cp -a Makefile *.tcl generated "$REPO_TREE/$rd/" 2>/dev/null )
+  ( cd "$SETUP_DIR" && cp -a Makefile *.tcl generated "$REPO/$rd/" 2>/dev/null )
   mkdir -p "$rd/report"
   echo "(cd $rd && CLK_PERIOD=$T X_EXT=$XEXT PRECOMPILED_DDC=<elab>/precompiled.ddc PATH_PROFILE=0 ARCHIVE=0 DC_CORES=$DC_CORES make)" > "$od/command.txt"
-  ( cd "$rd" && CLK_PERIOD=$T X_EXT=$XEXT PRECOMPILED_DDC="$REPO_TREE/$SETUP_DIR/report/precompiled.ddc" \
+  ( cd "$rd" && CLK_PERIOD=$T X_EXT=$XEXT PRECOMPILED_DDC="$REPO/$SETUP_DIR/report/precompiled.ddc" \
       PATH_PROFILE=0 ARCHIVE=0 DC_CORES=$DC_CORES \
       /usr/bin/time -v make < /dev/null > "$od/make.log" 2>&1 )
   # keep reports and metrics, not the (large) ddc / netlist
@@ -214,99 +222,24 @@ run_periods() {  # compile all periods with at most $1 parallel jobs
   return $all_ok
 }
 
-# ----------------------------------------------------------------------------- builds
-build_vicuna() {
-  TREE=$REPO; REPO_TREE=$REPO; XEXT=1; PERIODS=$PERIODS_VICUNA
+# ----------------------------------------------------------------------------- build
+build_config() {
+  PERIODS=$PERIODS_ANTV; [ "$CFG" = CVE2 ] && PERIODS=$PERIODS_CVE2
   cd "$REPO" || return 1
   # shellcheck disable=SC2206
-  local P=(${VPARAMS[$CFG]})
-  run clean         make clean-all || return 1
-  [ -d build ] && { log "  build/ still exists after clean-all"; return 1; }
-  run config_vicuna make config-vicuna "${P[@]}" || return 1
-  check_vproc_config hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv || return 1
-  run mcu_gen       make mcu-gen CPU=cv32e40x MEMORY_BANKS=16 X_EXT=1 "${P[@]}" || return 1
-  check_vproc_config hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv || return 1
-  grep -q "CpuType = cv32e40x" hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv || { log "  CpuType != cv32e40x"; return 1; }
-  grep -q "vproc_core" hw/core-v-mini-mcu/core_v_mini_mcu.sv || { log "  vproc_core not in core_v_mini_mcu.sv"; return 1; }
-  cp hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv \
-     hw/core-v-mini-mcu/core_v_mini_mcu.sv "$OUT/"
-  local sha_before; sha_before=$(sha256sum hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv)
-  asic_setup || return 1
-  dc_elaborate || return 1
-  # Vicuna must be in the elaborated design with the requested VREG_W
-  # (vproc_vregfile_<VREG_TYPE: 2 = VREG_ASIC>_<VREG_W in hex>_...)
-  local want; want=$(sed -E 's/.*VREG_W=([0-9]+).*/\1/' <<<"${VPARAMS[$CFG]}")
-  local hex; hex=$(printf '%08x' "$want")
-  grep -qE "vproc_vregfile_2_${hex}_" "$OUT/elab/reference_elab.rpt" \
-    || { log "  elaborated design has no VREG_ASIC vproc_vregfile with VREG_W=$want (0x$hex)"; return 1; }
-  log "  verified: Vicuna elaborated with VREG_W=$want, VREG_TYPE=VREG_ASIC"
-  local jobs=$MAX_JOBS; [ "$CFG" = HIGH ] && jobs=$MAX_JOBS_HIGH
-  run_periods "$jobs"; local rc=$?
-  [ "$(sha256sum hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv)" = "$sha_before" ] \
-    || { log "  vproc_config.sv changed during the build!"; return 1; }
-  return $rc
-}
-
-overlay_cve2v() {  # add the TSMC65 DC flow to the CVE2-V worktree (reverted on exit)
-  local wt=$CVE2V_WT
-  [ -d "$wt/hw/asic/tsmc65" ] || cp -a "$REPO/hw/asic/tsmc65" "$wt/hw/asic/tsmc65"
-  for f in "${DC_FLOW_FILES[@]}"; do cp -f "$REPO/scripts/synthesis/dc_shell/$f" "$wt/scripts/synthesis/dc_shell/$f"; done
-  python3 - "$wt/core-v-mini-mcu.core" <<'EOF' || return 1
-import sys
-p = sys.argv[1]; s = open(p).read()
-if "ip-asic-tsmc65" not in s:
-    s = s.replace("  ip-asic:\n    depend:\n    - technology::prim_mytech\n",
-                  "  ip-asic:\n    depend:\n    - technology::prim_mytech\n\n"
-                  "  ip-asic-tsmc65:\n    depend:\n    - polito:vlsi:prim-tsmc65\n", 1)
-    i = s.index("  asic_synthesis:")
-    j = s.index("    - ip-asic\n", i)
-    s = s[:j] + "    - ip-asic-tsmc65\n" + s[j + len("    - ip-asic\n"):]
-    open(p, "w").write(s)
-assert "ip-asic-tsmc65" in s
-EOF
-  OVERLAY_ACTIVE=1
-  log "  TSMC65 DC flow copied into $wt (core file patched: asic_synthesis uses polito:vlsi:prim-tsmc65)"
-}
-
-restore_cve2v() {
-  [ "${OVERLAY_ACTIVE:-0}" = 1 ] || return 0
-  local wt=$CVE2V_WT
-  git -C "$wt" checkout -q -- core-v-mini-mcu.core scripts/synthesis/dc_shell 2>/dev/null
-  for f in "${DC_FLOW_FILES[@]}"; do
-    git -C "$wt" ls-files --error-unmatch "scripts/synthesis/dc_shell/$f" >/dev/null 2>&1 || rm -f "$wt/scripts/synthesis/dc_shell/$f"
-  done
-  git -C "$wt" ls-files --error-unmatch hw/asic/tsmc65 >/dev/null 2>&1 || rm -rf "$wt/hw/asic/tsmc65"
-  OVERLAY_ACTIVE=0
-  echo "[$(ts)] restored CVE2-V worktree (DC flow overlay removed)"
-}
-
-build_cve2v() {
-  TREE=$CVE2V_WT; REPO_TREE=$CVE2V_WT; XEXT=0; PERIODS=$PERIODS_CVE2V
-  [ -d "$CVE2V_WT" ] || { log "  CVE2-V worktree $CVE2V_WT not found"; return 1; }
-  cd "$CVE2V_WT" || return 1
-  [ "$(git rev-parse HEAD)" = "$CVE2V_REV" ] || { log "  worktree is not at $CVE2V_REV"; return 1; }
-  GIT_REV=$(git rev-parse --short HEAD)
+  local P=($COMMON_PARAMS ${HWPARAMS[$CFG]})
   run clean   make clean-all || return 1
   [ -d build ] && { log "  build/ still exists after clean-all"; return 1; }
-  run mcu_gen make mcu-gen CPU=cv32e20 MEMORY_BANKS=16 VLEN=$CVE2V_VLEN RV32VX=1 || return 1
-  # git state of the RTL actually built (before the DC flow overlay)
-  GIT_DIRTY=$([ -n "$(git status --porcelain --untracked-files=no)" ] && echo 1 || echo 0)
-  GIT_DIFF_SHA=$(git diff HEAD | sha256sum | cut -c1-64)
-  log "  worktree after mcu-gen: $([ "$GIT_DIRTY" = 0 ] && echo "identical to ${CVE2V_REV:0:7}" || echo "differs from ${CVE2V_REV:0:7}")"
-  local pkg=hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv
-  grep -q "CpuType = cv32e20;" $pkg && grep -q "VLEN = $CVE2V_VLEN;" $pkg && grep -q "RV32VX = 1'b1" $pkg \
-    || { log "  generated core_v_mini_mcu_pkg.sv does not match CPU=cv32e20 VLEN=$CVE2V_VLEN RV32VX=1"; return 1; }
-  if grep -rq "vproc_core" hw/core-v-mini-mcu/*.sv hw/system/*.sv; then log "  unexpected Vicuna reference"; return 1; fi
-  cp $pkg hw/core-v-mini-mcu/core_v_mini_mcu.sv hw/core-v-mini-mcu/cpu_subsystem.sv "$OUT/"
-  overlay_cve2v || return 1
+  run mcu_gen make mcu-gen "${P[@]}" || return 1
+  check_pkg || return 1
+  cp $PKG hw/core-v-mini-mcu/core_v_mini_mcu.sv hw/core-v-mini-mcu/cpu_subsystem.sv "$OUT/"
   asic_setup || return 1
   dc_elaborate || return 1
-  if grep -q "vproc_" "$OUT/elab/reference_elab.rpt"; then log "  Vicuna modules found in the CVE2-V design"; return 1; fi
   grep -qE "cve2_" "$OUT/elab/reference_elab.rpt" || { log "  no cve2_ modules in the elaborated design"; return 1; }
-  log "  verified: CVE2 elaborated, no Vicuna modules"
-  run_periods "$MAX_JOBS"; local rc=$?
-  restore_cve2v
-  return $rc
+  log "  verified: CVE2 elaborated"
+  check_antv
+  local jobs_var="MAX_JOBS_$CFG"
+  run_periods "${!jobs_var:-$MAX_JOBS}"
 }
 
 make_report() {
@@ -318,9 +251,9 @@ if [ "${1:-}" = "--report-only" ]; then
   RESULTS_DIR="$(cd "${2:?results dir}" && pwd)"; make_report; exit 0
 fi
 
-CONFIGS=("$@"); [ ${#CONFIGS[@]} -eq 0 ] && CONFIGS=(LOW MEDIUM CVE2V HIGH)
+CONFIGS=("$@"); [ ${#CONFIGS[@]} -eq 0 ] && CONFIGS=("${ALL_CONFIGS[@]}")
 for c in "${CONFIGS[@]}"; do
-  [[ "$c" =~ ^(LOW|MEDIUM|HIGH|CVE2V)$ ]] || die "unknown configuration '$c' (LOW|MEDIUM|HIGH|CVE2V)"
+  [ -n "${HWPARAMS[$c]+x}" ] || die "unknown configuration '$c' (${ALL_CONFIGS[*]})"
 done
 
 RESULTS_DIR="${RESULTS_DIR:-$REPO/synth_reports/asic_results/$(date +%Y%m%d_%H%M%S)}"
@@ -349,11 +282,12 @@ python -c "import hjson, mako" 2>/dev/null || die "python ($(command -v python))
 DC_VERSION=$(dc_shell-t -version 2>/dev/null | grep -m1 -oE "[A-Z]-[0-9]{4}\.[0-9]{2}[-A-Z0-9]*" || echo unknown)
 log "fusesoc: $(command -v fusesoc)   python: $(command -v python)   dc_shell-t: $(command -v dc_shell-t) ($DC_VERSION)"
 log "results: $RESULTS_DIR"
-log "configurations: ${CONFIGS[*]}   periods Vicuna: $PERIODS_VICUNA   CVE2V: $PERIODS_CVE2V"
-log "parallel compiles: $MAX_JOBS (HIGH: $MAX_JOBS_HIGH), $DC_CORES cores each   ELAB_ONLY=$ELAB_ONLY"
+log "configurations: ${CONFIGS[*]}   periods ANT-V: $PERIODS_ANTV   CVE2: $PERIODS_CVE2"
+for c in "${CONFIGS[@]}"; do log "  $c: make mcu-gen $COMMON_PARAMS ${HWPARAMS[$c]}"; done
+log "parallel compiles: $MAX_JOBS, $DC_CORES cores each   ELAB_ONLY=$ELAB_ONLY"
 echo "$DC_VERSION" > "$RESULTS_DIR/dc_version.txt"
 
-# --- snapshot of the main tree (the Vicuna integration is uncommitted)
+# --- snapshot of the tree (uncommitted changes are saved as a patch)
 cd "$REPO"
 MAIN_REV=$(git rev-parse --short HEAD)
 MAIN_DIRTY=$([ -n "$(git status --porcelain --untracked-files=no)" ] && echo 1 || echo 0)
@@ -361,9 +295,6 @@ git diff HEAD > "$RESULTS_DIR/main_tree_vs_${MAIN_REV}.patch"
 MAIN_DIFF_SHA=$(sha256sum < "$RESULTS_DIR/main_tree_vs_${MAIN_REV}.patch" | cut -c1-64)
 mkdir -p "$RESULTS_DIR/dc_flow"
 cp scripts/synthesis/dc_shell/*.tcl "$RESULTS_DIR/dc_flow/"
-ORIG_VCFG="$RESULTS_DIR/.orig_vproc_config.sv"
-cp hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv "$ORIG_VCFG"
-trap 'restore_cve2v; cp -f "$ORIG_VCFG" "$REPO/hw/vendor/TU_Wien_vicuna/rtl/vproc_config.sv" && echo "[$(ts)] restored original vproc_config.sv"' EXIT
 
 # --- keep the reports of whatever was synthesized before (clean-all deletes them)
 if [ -f "$REPO/$SETUP_DIR/report/qor.rpt" ] && [ ! -d "$RESULTS_DIR/_previous_build" ]; then
@@ -375,12 +306,10 @@ fi
 declare -A RESULT
 for CFG in "${CONFIGS[@]}"; do
   OUT="$RESULTS_DIR/$CFG"; rm -rf "$OUT"; mkdir -p "$OUT/logs"
-  CMDS=(); RUN_STATUS=(); START=$(ts); START_S=$(date +%s); PERIODS=""; XEXT=""
-  GIT_REV=$MAIN_REV; GIT_DIRTY=$MAIN_DIRTY; GIT_DIFF_SHA=$MAIN_DIFF_SHA
+  CMDS=(); RUN_STATUS=(); START=$(ts); START_S=$(date +%s); PERIODS=""
   log "==================== $CFG: ${DESC[$CFG]}"
-  if [ "$CFG" = CVE2V ]; then build_cve2v; else build_vicuna; fi
+  build_config
   rc=$?
-  restore_cve2v
   if [ $rc -eq 0 ]; then RESULT[$CFG]=OK
   elif [ ${#RUN_STATUS[@]} -gt 0 ] && printf '%s\n' "${RUN_STATUS[@]}" | grep -q "=OK"; then RESULT[$CFG]=PARTIAL
   else RESULT[$CFG]=FAILED; fi

@@ -3,9 +3,9 @@
 
 Usage: make_report.py <RESULTS_DIR>
 
-<RESULTS_DIR>/<CFG>/meta.json          written by run_asic_eval.sh
-<RESULTS_DIR>/<CFG>/vproc_config.sv    Vicuna configuration actually built
-<RESULTS_DIR>/<CFG>/T<period>/         DC reports of one compile:
+<RESULTS_DIR>/<CFG>/meta.json                written by run_asic_eval.sh
+<RESULTS_DIR>/<CFG>/core_v_mini_mcu_pkg.sv   generated package actually built (CpuType, RV32VX, VLEN)
+<RESULTS_DIR>/<CFG>/T<period>/               DC reports of one compile:
     qor.rpt area.rpt power.rpt clock_gating.rpt clocks.rpt timing_*.rpt
     synth.log make.log metrics_dc.txt status
 All numbers are read from these files; nothing is estimated except the
@@ -17,10 +17,17 @@ import os
 import re
 import sys
 
-ORDER = ["LOW", "MEDIUM", "HIGH", "CVE2V"]
+ORDER = ["CVE2", "VLEN2048", "VLEN4096"]
+BASE = "CVE2"                                     # scalar baseline; the others are ANT-V
 REF_PERIOD = os.environ.get("REF_PERIOD", "14")   # common to all configurations; override with REF_PERIOD=13
-SUBSYSTEMS = ["v_core", "cpu_subsystem_i", "memory_subsystem_i", "peripheral_subsystem_i",
+CPU = "cpu_subsystem_i"                           # contains the CVE2 / ANT-V core (incl. ANT-V's vector logic)
+SUBSYSTEMS = [CPU, "memory_subsystem_i", "peripheral_subsystem_i",
               "ao_peripheral_subsystem_i", "debug_subsystem_i", "system_bus_i"]
+# RTL modules ANT-V adds to (or substitutes in) the CVE2 core (its cve2_vector.core).
+# Found in the hierarchy by design name, whatever their instance path.
+ANTV_MODULES = ["cve2_vrf_interface", "cve2_agu", "cve2_lsu_interface", "cve2_dmem_switch",
+                "cve2_cs_registers_vec", "cve2_multdiv_fast_fracturable", "cve2_fracturable_adder"]
+CPU_DEPTH = 3                                     # CPU breakdown: levels below cpu_subsystem_i
 
 
 # ----------------------------------------------------------------------------- parsers
@@ -141,11 +148,27 @@ def parse_log(txt, make_txt):
     return d
 
 
-def parse_vproc_config(txt):
+def parse_pkg(txt):
+    """Configuration localparams of the generated core_v_mini_mcu_pkg.sv."""
     d = {}
-    for m in re.finditer(r"parameter\s+(?:\w+\s+)*?(?:\[[^\]]*\]\s*)?(\w+)\s*(\[[^\]]*\])?\s*=\s*([^;]+);", txt):
-        d[m.group(1)] = m.group(3).strip()
+    for k in ["CpuType", "RV32VX", "VLEN", "MEM_SIZE", "NUM_BANKS"]:
+        m = re.search(r"localparam\s+[^=;]*\b" + k + r"\s*=\s*([^;]+);", txt)
+        if m:
+            d[k] = m.group(1).strip()
     return d
+
+
+def antv_module(design):
+    """ANT-V module of a DC design name (possibly parameterized/uniquified), else None."""
+    for m in ANTV_MODULES:
+        if design == m or design.startswith(m + "_"):
+            return m
+    return None
+
+
+def short_design(design):
+    """Module name without DC's parameter / uniquify suffixes (display only)."""
+    return antv_module(design) or re.sub(r"_\d+$", "", re.sub(r"_[A-Z].*$", "", design))
 
 
 # ----------------------------------------------------------------------------- collection
@@ -156,7 +179,7 @@ def collect(rd):
         if not os.path.isdir(cdir):
             continue
         meta = json.loads(read(os.path.join(cdir, "meta.json")) or "{}")
-        c = {"meta": meta, "vproc": parse_vproc_config(read(os.path.join(cdir, "vproc_config.sv"))),
+        c = {"meta": meta, "pkg": parse_pkg(read(os.path.join(cdir, "core_v_mini_mcu_pkg.sv"))),
              "runs": {}}
         periods = meta.get("periods_ns") or sorted(
             [d[1:] for d in os.listdir(cdir) if d.startswith("T")], key=float, reverse=True)
@@ -187,20 +210,29 @@ def derive(r, T):
     for s in SUBSYSTEMS:
         d[s] = a.get(s, {}).get("total")
     d["top_glue"] = top.get("comb", 0) + top.get("noncomb", 0) if top else None
-    d["vicuna_children"] = {k.split("/", 1)[1]: v["total"] for k, v in a.items()
-                            if k.startswith("v_core/") and k.count("/") == 1}
+    # CPU subsystem hierarchy (paths relative to cpu_subsystem_i): blocks down to
+    # CPU_DEPTH levels, plus every instance of an ANT-V module at any depth
+    inside = {k[len(CPU) + 1:]: v for k, v in a.items() if k.startswith(CPU + "/")}
+    d["cpu_children"] = {k: {"total": v["total"], "design": v["design"], "antv": antv_module(v["design"])}
+                         for k, v in inside.items()
+                         if k.count("/") < CPU_DEPTH or antv_module(v["design"])}
+    # ANT-V vector blocks: area per module (all its instances) and total of the
+    # outermost instances (a block nested in another ANT-V block is counted once)
+    antv = {k: v for k, v in inside.items() if antv_module(v["design"])}
+    d["antv_blocks"] = {}
+    for k, v in antv.items():
+        mod = antv_module(v["design"])
+        d["antv_blocks"][mod] = d["antv_blocks"].get(mod, 0) + v["total"]
+    outer = [v["total"] for k, v in antv.items() if not any(k.startswith(o + "/") for o in antv)]
+    d["antv_total"] = sum(outer) if outer else None
     nand = [num(v) for k, v in m.items() if k.startswith("nand2_area.")]
     nand = [x for x in nand if x]
     d["nand2_area"] = nand[0] if nand else None
-    v = d.get("v_core")
-    if v and d["total"]:
-        d["vicuna_pct_total"] = 100 * v / d["total"]
-        d["soc_wo_vicuna"] = d["total"] - v
-        d["vicuna_overhead_pct"] = 100 * v / (d["total"] - v)
+    cpu = d.get(CPU)
+    if cpu and d["total"]:
+        d["cpu_pct_total"] = 100 * cpu / d["total"]
         if d["stdcell"]:
-            d["vicuna_pct_logic"] = 100 * v / d["stdcell"]
-            d["logic_wo_vicuna"] = d["stdcell"] - v
-            d["vicuna_overhead_logic_pct"] = 100 * v / (d["stdcell"] - v)
+            d["cpu_pct_logic"] = 100 * cpu / d["stdcell"]
     wns = num(m.get("setup.SYSTEM_CLK.slack"))
     if wns is None:
         wns = q.get("groups", {}).get("SYSTEM_CLK", {}).get("wns")
@@ -251,6 +283,41 @@ def ref_run(c):
     return None, None
 
 
+def base_run(res, T):
+    """CVE2 run an ANT-V run at period T is compared with: the CVE2 run at the
+    same period if it compiled, else the CVE2 reference run."""
+    if BASE not in res:
+        return None, None
+    runs = ok_runs(res[BASE])
+    if T in runs:
+        return T, runs[T]
+    return ref_run(res[BASE])
+
+
+def overhead(d, b):
+    """Area differences (derived) of run d with respect to the CVE2 baseline run b."""
+    o = {}
+    for k, name in [("total", "soc"), ("stdcell", "logic"), (CPU, "cpu")]:
+        x, y = d.get(k), b.get(k)
+        if x is not None and y:
+            o[f"d_{name}"] = x - y
+            o[f"d_{name}_pct"] = 100 * (x / y - 1)
+            o[f"{name}_ratio"] = x / y
+    return o
+
+
+def rv32vx(c):
+    """True if the configuration has ANT-V's vector extension enabled."""
+    p = c["pkg"].get("RV32VX")
+    if p is not None:
+        return p.endswith("1")
+    return c["meta"].get("params", {}).get("RV32VX") == "1"
+
+
+def pct_s(x, sign=False):
+    return "–" if x is None else (f"{x:+.1f}%" if sign else f"{x:.1f}%")
+
+
 # ----------------------------------------------------------------------------- report
 def report(rd, res):
     L = []
@@ -260,8 +327,9 @@ def report(rd, res):
     p0 = any_run["power"] if any_run else {}
     nand = any_run["d"]["nand2_area"] if any_run else None
     dc_ver = (any_run["log"]["version"] if any_run else None) or read(os.path.join(rd, "dc_version.txt")).strip()
+    vec = [c for c in res if c != BASE]
 
-    w("# ASIC synthesis results: X-HEEP + Vicuna (LOW / MEDIUM / HIGH) and X-HEEP + CVE2-V")
+    w(f"# ASIC synthesis results: X-HEEP + CVE2 and X-HEEP + ANT-V ({' / '.join(o for o in ORDER if o != BASE)})")
     w("")
     w(f"Results folder: `{rd}`. Generated by `scripts/asic_eval/make_report.py` from the Design Compiler "
       "reports in this folder. All numbers are read from the tool reports; derived quantities are marked as such. "
@@ -294,15 +362,17 @@ def report(rd, res):
       f"{p0.get('voltage', '?')} V.")
     w("- **SRAM:** 16 banks × 32 KiB = 512 KiB, each a `TS1N65LPLL8192X32M16` macro (8192 × 32 bit), "
       "`ss1p08v125c` corner. Macros are black boxes: their area is the library area; they are not synthesized.")
-    w("- **Top level:** `core_v_mini_mcu` (no pad ring). For the Vicuna configurations Vicuna (`v_core`) is instantiated "
-      "inside `core_v_mini_mcu` and connected to the CV32E40X through the CORE-V-XIF, with one-entry issue and result "
-      "buffers between the two (top-level logic, reported as *top-level glue*).")
-    w("- **Elaboration:** once per configuration (`elaborate core_v_mini_mcu -parameters X_EXT=…,COREV_PULP=0,FPU=0`); "
-      "the elaborated design (`precompiled.ddc`) is then compiled once per clock period. Each elaboration is checked for "
-      "zero `Error` messages and zero unresolved references (LINK-5); for the Vicuna configurations the elaborated "
-      "`vproc_vregfile` must carry the requested `VREG_W`, for CVE2-V no `vproc_*` module may be present.")
+    w("- **Top level:** `core_v_mini_mcu` (no pad ring). The CPU is CVE2 (`cv32e20`, `cve2_top` instance "
+      f"`{CPU}/gen_cv32e20.cv32e20_i`). For the ANT-V configurations the vector extension is part of that CPU "
+      "instance and its vector register file is mapped in the SoC SRAM, so there is no separate vector unit and no "
+      "dedicated register-file logic. `X_EXT=0` (coprocessor interface unused) in all configurations.")
+    w("- **Elaboration:** once per configuration (`elaborate core_v_mini_mcu -parameters X_EXT=0,COREV_PULP=0,FPU=0`); "
+      "the elaborated design (`precompiled.ddc`) is then compiled once per clock period. Before elaboration the "
+      "generated `core_v_mini_mcu_pkg.sv` is checked for the requested `CpuType`, `RV32VX` and `VLEN`. Each elaboration "
+      "is checked for zero `Error` messages, zero unresolved references (LINK-5) and the presence of `cve2_*` modules; "
+      "for `RV32VX=1` the presence of ANT-V's `cve2_vrf_interface` is reported (informative check).")
     w(f"- **Compile:** `compile_ultra -no_autoungroup -no_boundary_optimization -timing -gate_clock` "
-      f"(DIAG_MODE={m0.get('diag_mode', '?')}): hierarchy preserved so that Vicuna and the CPU subsystem can be "
+      f"(DIAG_MODE={m0.get('diag_mode', '?')}): hierarchy preserved so that the CPU subsystem and its sub-blocks can be "
       "measured separately; no retiming, no boundary optimization across subsystems. Clock gating inserted with "
       "integrated clock-gating cells (`CKLNQD16LVT`, min. 3 bits per gate).")
     w("- **Constraints:** single system clock `SYSTEM_CLK` on `clk_i` with the period of each run; clock uncertainty 0; "
@@ -315,59 +385,55 @@ def report(rd, res):
          "(derived quantity)." if nand else "GE not computed (ND2D1 area not found)."))
     w("- **T_min and f_max (derived):** T_min = T − WNS(SYSTEM_CLK), f_max = 1/T_min, from the run at period T. "
       "They are estimates from a single synthesis run; the design is only *timing-clean* at a period where WNS ≥ 0.")
-    w("- **Vicuna overhead (derived):** area of the `v_core` hierarchy divided by the area of the rest of the SoC "
-      "(total − `v_core`) of the same run. The XIF buffers in the top level are not included in `v_core` "
-      "(see *top-level glue*).")
+    w(f"- **ANT-V overhead (derived):** ΔA = A(ANT-V) − A(CVE2) for the whole SoC, the standard-cell logic and the CPU "
+      f"subsystem (`{CPU}`), and the ratio A_CPU(ANT-V) / A_CPU(CVE2). The CVE2 run used is the one at the same "
+      "clock period if it compiled, otherwise the CVE2 reference run (periods shown in §7).")
+    w(f"- **ANT-V vector blocks (derived):** instances inside `{CPU}` whose design is one of the modules ANT-V adds "
+      "to the CVE2 core (" + ", ".join(f"`{m}`" for m in ANTV_MODULES) + "), found by design name; the total counts "
+      "only outermost instances. Some of these modules may take over the function of scalar CVE2 modules "
+      "(e.g. the fracturable multiplier/divider), so their area is not all vector overhead: the overhead is ΔA_CPU.")
     w("")
 
     # ---- configurations
     w("## 3. Configurations")
     w("")
-    vic = [c for c in res if c != "CVE2V"]
-    if vic:
-        keys = [("VREG_W", "VLEN = VREG_W (bits)"), ("VREG_TYPE", "VREG_TYPE"), ("VPORT_RD_CNT", "VRF read ports"),
-                ("VPORT_RD_W", "VRF read-port widths"), ("VPORT_WR_CNT", "VRF write ports"),
-                ("VPORT_WR_W", "VRF write-port widths"), ("PIPE_CNT", "Pipelines"), ("PIPE_UNITS", "Units per pipeline"),
-                ("PIPE_W", "Pipeline datapath widths"), ("VLSU_QUEUE_SZ", "VLSU queue size"), ("MUL_TYPE", "MUL_TYPE"), ("ASYNC_RESET", "ASYNC_RESET"),
-                ("INSTR_QUEUE_SZ", "Instruction queue size")]
-        w("| Parameter | " + " | ".join(vic) + " |")
-        w("|---|" + "---|" * len(vic))
-        w("| `make config-vicuna` inputs | " + " | ".join(
-            "`" + " ".join(f"{k}={v}" for k, v in res[c]["meta"].get("params", {}).items()) + "`" for c in vic) + " |")
-        for k, lab in keys:
-            w(f"| {lab} (`{k}`) | " + " | ".join(f"`{res[c]['vproc'].get(k, '?')}`" for c in vic) + " |")
-        w("| Host CPU | " + " | ".join("CV32E40X, X_EXT=1" for _ in vic) + " |")
-        w("")
-    if "CVE2V" in res:
-        p = res["CVE2V"]["meta"].get("params", {})
-        w(f"CVE2V: CPU = CVE2 (`cv32e20`) with vector extension (`RV32VX=1`, `VLEN={p.get('VLEN', '?')}`), "
-          f"`MEMORY_BANKS=16`, no Vicuna, X_EXT=0. {res['CVE2V']['meta'].get('note', '')}. "
-          "Its vector register file is mapped in the SoC SRAM, not in dedicated logic.")
-        w("")
-    w("ASIC implementation options of Vicuna (set through `make config-vicuna`, see `config.mk`): "
-      "`VREG_TYPE=VREG_ASIC` (vector register file = one flip-flop array of 32 × VLEN bits shared by all read "
-      "ports; the FPGA flow uses `VREG_GENERIC`, which keeps one copy per read/write-port pair), "
-      "`MUL_TYPE=MUL_GENERIC` (no FPGA DSP primitives), `ASYNC_RESET=1` (asynchronous active-low reset, as the "
-      "rest of X-HEEP). `TARGET_TECH` is not read by the Makefile nor by the `vproc_config` generator.")
+    w("| Config | Description | CPU (`CpuType`) | `RV32VX` | VLEN (bits) | Vector register file | `make mcu-gen` parameters | Clock periods (ns) |")
+    w("|---|---|---|---|---|---|---|---|")
+    for cfg, c in res.items():
+        mt, pk = c["meta"], c["pkg"]
+        prm = mt.get("params", {})
+        rv = rv32vx(c)
+        vlen = pk.get("VLEN", prm.get("VLEN", "?")) if rv else "– (unused)"
+        vrf = (f"32 × {vlen} bit = {32 * int(vlen) / 8 / 1024:g} KiB in SoC SRAM (`vrf` section)"
+               if rv and str(vlen).isdigit() else "–")
+        w(f"| {cfg} | {mt.get('description', '')} | `{pk.get('CpuType', prm.get('CPU', '?'))}` "
+          f"| `{pk.get('RV32VX', prm.get('RV32VX', '?'))}` | {vlen} | {vrf} "
+          f"| `{' '.join(f'{k}={v}' for k, v in prm.items())}` | {', '.join(mt.get('periods_ns', []))} |")
+    w("")
+    w("All configurations use the CVE2 core with `MEMORY_BANKS=16` and `X_EXT=0`. ANT-V (`RV32VX=1`) adds a subset "
+      "of the RISC-V vector extension to the CVE2 pipeline; its 32 vector registers are memory-mapped in the SoC SRAM "
+      "(`vrf` linker section, 64 KiB at `0x70000`, `configs/seal_embedded.hjson`), so the SRAM macros are the same "
+      "in all configurations. CPU, `RV32VX` and VLEN are read from the generated `core_v_mini_mcu_pkg.sv` of each run.")
     w("")
 
     # ---- area at reference period
     w(f"## 4. Area (reference clock period {REF_PERIOD} ns)")
     w("")
-    hdr = "| Config | Period (ns) | Total area (mm²) | SRAM macros (mm²) | Std-cell logic (mm²) | Vicuna `v_core` (mm²) | CPU subsystem (mm²) | Vicuna % of total | Vicuna % of logic | Vicuna overhead vs. SoC w/o Vicuna | Vicuna overhead vs. logic w/o Vicuna | Logic (kGE) | Vicuna (kGE) | CPU subsystem (kGE) |"
+    hdr = ("| Config | Period (ns) | Total area (mm²) | SRAM macros (mm²) | Std-cell logic (mm²) | CPU subsystem (mm²) "
+           "| ANT-V vector blocks (mm²) | CPU subsystem % of total | CPU subsystem % of logic | Logic (kGE) "
+           "| CPU subsystem (kGE) | ANT-V vector blocks (kGE) |")
     w(hdr)
     w("|---" * (hdr.count("|") - 1) + "|")
     for cfg, c in res.items():
         T, r = ref_run(c)
         if not r:
-            w(f"| {cfg} | – | (no successful compile) |||||||||||| ")
+            w(f"| {cfg} | – | (no successful compile) |" + "|" * 9)
             continue
         d = r["d"]
-        w(f"| {cfg} | {T} | {mm2(d['total'])} | {mm2(d['macro'])} | {mm2(d['stdcell'])} | {mm2(d.get('v_core'))} "
-          f"| {mm2(d.get('cpu_subsystem_i'))} | {f1(d.get('vicuna_pct_total'))}% | {f1(d.get('vicuna_pct_logic'))}% "
-          f"| +{f1(d.get('vicuna_overhead_pct'))}% | +{f1(d.get('vicuna_overhead_logic_pct'))}% "
-          f"| {kge(d['stdcell'], d['nand2_area'])} | {kge(d.get('v_core'), d['nand2_area'])} "
-          f"| {kge(d.get('cpu_subsystem_i'), d['nand2_area'])} |")
+        w(f"| {cfg} | {T} | {mm2(d['total'])} | {mm2(d['macro'])} | {mm2(d['stdcell'])} | {mm2(d.get(CPU))} "
+          f"| {mm2(d.get('antv_total'))} | {pct_s(d.get('cpu_pct_total'))} | {pct_s(d.get('cpu_pct_logic'))} "
+          f"| {kge(d['stdcell'], d['nand2_area'])} | {kge(d.get(CPU), d['nand2_area'])} "
+          f"| {kge(d.get('antv_total'), d['nand2_area'])} |")
     w("")
     w("Area breakdown by subsystem (µm², reference period):")
     w("")
@@ -414,7 +480,7 @@ def report(rd, res):
     w("")
     w("Best timing-clean point per configuration (smallest period with WNS ≥ 0 among the periods tried):")
     w("")
-    w("| Config | Smallest met period (ns) | Area there (mm²) | Vicuna there (mm²) | Best f_max estimate over all runs (MHz) |")
+    w("| Config | Smallest met period (ns) | Area there (mm²) | CPU subsystem there (mm²) | Best f_max estimate over all runs (MHz) |")
     w("|---|---|---|---|---|")
     for cfg, c in res.items():
         runs = ok_runs(c)
@@ -422,7 +488,7 @@ def report(rd, res):
         fbest = max([r["d"]["f_max"] for r in runs.values() if r["d"].get("f_max")], default=None)
         if met:
             r = runs[met[0]]
-            w(f"| {cfg} | {met[0]} | {mm2(r['d']['total'])} | {mm2(r['d'].get('v_core'))} | {f1(fbest)} |")
+            w(f"| {cfg} | {met[0]} | {mm2(r['d']['total'])} | {mm2(r['d'].get(CPU))} | {f1(fbest)} |")
         else:
             w(f"| {cfg} | none of {', '.join(c['meta'].get('periods_ns', []))} | – | – | {f1(fbest)} |")
     w("")
@@ -446,81 +512,106 @@ def report(rd, res):
               f"SPI_SLAVE_CLK WNS {m.get('setup.SPI_SLAVE_CLK.slack', '–')} ns (100 ns period).")
     w("")
 
-    # ---- vicuna internals
-    if vic:
-        w(f"## 6. Vicuna internal area breakdown (reference period {REF_PERIOD} ns, µm²)")
+    # ---- CPU subsystem internals
+    cfgs_ok = [cfg for cfg in res if ref_run(res[cfg])[1]]
+    if cfgs_ok:
+        w(f"## 6. CPU subsystem and ANT-V vector blocks (reference period {REF_PERIOD} ns, µm²)")
         w("")
-        def big_children(cfg):
-            T, r = ref_run(res[cfg])
-            if not r or not r["d"].get("v_core"):
-                return {}
-            tot = r["d"]["v_core"]
-            return {k: v for k, v in r["d"]["vicuna_children"].items()
-                    if not k.startswith("clk_gate_") and v >= 0.005 * tot}
-        names = sorted({k for c in vic for k in big_children(c)})
-        w("| Vicuna sub-block | " + " | ".join(vic) + " |")
-        w("|---|" + "---|" * len(vic))
-        for n in names:
+        w(f"ANT-V vector blocks inside `{CPU}`, per module (all instances; % of the CPU subsystem):")
+        w("")
+        w("| ANT-V module | " + " | ".join(cfgs_ok) + " |")
+        w("|---|" + "---|" * len(cfgs_ok))
+
+        def cell(v, tot):
+            return "–" if v is None else f"{v:,.0f} ({100 * v / tot:.1f}%)" if tot else f0(v)
+
+        for mod in ANTV_MODULES:
             cells = []
-            for cfg in vic:
-                T, r = ref_run(res[cfg])
-                v = r["d"]["vicuna_children"].get(n) if r else None
-                tot = r["d"].get("v_core") if r else None
-                cells.append("–" if v is None else f"{v:,.0f} ({100 * v / tot:.1f}%)" if tot else f0(v))
-            w(f"| `{n}` | " + " | ".join(cells) + " |")
-        cells = []
-        for cfg in vic:
-            T, r = ref_run(res[cfg])
-            tot = r["d"].get("v_core") if r else None
-            if not tot:
-                cells.append("–")
-                continue
-            other = tot - sum(big_children(cfg).values())
-            cells.append(f"{other:,.0f} ({100 * other / tot:.1f}%)")
-        w("| other (sub-blocks < 0.5%, clock gates, local logic) | " + " | ".join(cells) + " |")
-        w("| **`v_core` total** | " + " | ".join(
-            f0((ref_run(res[c])[1] or {"d": {}})["d"].get("v_core")) for c in vic) + " |")
+            for cfg in cfgs_ok:
+                d = ref_run(res[cfg])[1]["d"]
+                cells.append(cell(d["antv_blocks"].get(mod), d.get(CPU)))
+            w(f"| `{mod}` | " + " | ".join(cells) + " |")
+        cells, rest = [], []
+        for cfg in cfgs_ok:
+            d = ref_run(res[cfg])[1]["d"]
+            cells.append(cell(d.get("antv_total"), d.get(CPU)))
+            cpu = d.get(CPU)
+            rest.append(cell(cpu - (d.get("antv_total") or 0), cpu) if cpu else "–")
+        w("| **ANT-V vector blocks total** (outermost instances) | " + " | ".join(cells) + " |")
+        w("| rest of the CPU subsystem (scalar core, glue) | " + " | ".join(rest) + " |")
+        w(f"| **`{CPU}` total** | " + " | ".join(f0(ref_run(res[c])[1]["d"].get(CPU)) for c in cfgs_ok) + " |")
         w("")
-        w("`genblkN[i].pipe` are the vector pipelines (execution units, operand/result buffers); `vregfile` is the "
-          "vector register file (32 × VLEN bits).")
+        w("A module nested inside another ANT-V module is also included in its parent's row, so the module rows need "
+          "not add up to the total. Blocks ANT-V modifies in place (not separate modules) are in the next table only.")
         w("")
 
-    # ---- comparison with CVE2V
-    if "CVE2V" in res and vic:
-        w(f"## 7. Vicuna configurations vs. CVE2-V baseline (period {REF_PERIOD} ns)")
+        def big_children(cfg):
+            d = ref_run(res[cfg])[1]["d"]
+            tot = d.get(CPU)
+            if not tot:
+                return {}
+            return {k: v for k, v in d["cpu_children"].items()
+                    if not k.split("/")[-1].startswith("clk_gate_") and (v["antv"] or v["total"] >= 0.005 * tot)}
+
+        names = sorted({k for c in cfgs_ok for k in big_children(c)})
+        if names:
+            w(f"CPU subsystem breakdown by instance (paths relative to `{CPU}`, down to {CPU_DEPTH} levels, blocks "
+              "with at least 0.5% of the CPU subsystem; ANT-V modules at any depth, marked *ANT-V*):")
+            w("")
+            w("| Instance | Module | " + " | ".join(cfgs_ok) + " |")
+            w("|---|---|" + "---|" * len(cfgs_ok))
+            for n in names:
+                mods, cells = set(), []
+                for cfg in cfgs_ok:
+                    d = ref_run(res[cfg])[1]["d"]
+                    v = d["cpu_children"].get(n)
+                    if v:
+                        mods.add(short_design(v["design"]) + (" (*ANT-V*)" if v["antv"] else ""))
+                    cells.append(cell(v["total"] if v else None, d.get(CPU)))
+                w(f"| `{n}` | {', '.join(sorted(mods))} | " + " | ".join(cells) + " |")
+            w("")
+
+    # ---- comparison with the CVE2 baseline
+    if BASE in res and vec:
+        w(f"## 7. ANT-V overhead vs. CVE2 baseline (reference period {REF_PERIOD} ns)")
         w("")
-        Tb, rb = ref_run(res["CVE2V"])
+        w("| Config | Periods (ns): config / CVE2 | Total area (mm²) | ΔA_SoC (mm²) | ΔA_SoC / A_SoC(CVE2) "
+          "| ΔA_logic (mm²) | ΔA_logic / A_logic(CVE2) | CPU subsystem (mm²) | ΔA_CPU (kGE) | A_CPU / A_CPU(CVE2) "
+          "| WNS (ns) | f_max (MHz, derived) |")
+        w("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        Tb, rb = ref_run(res[BASE])
         if rb:
             b = rb["d"]
-            w("| Config | Total area (mm²) | Δ total vs. CVE2V | Std-cell logic (mm²) | Δ logic vs. CVE2V | CPU subsystem (mm²) | Vector unit (mm²) | WNS @ ref. period (ns) | f_max (MHz, derived) |")
-            w("|---|---|---|---|---|---|---|---|---|")
-            w(f"| CVE2V (T={Tb}) | {mm2(b['total'])} | – | {mm2(b['stdcell'])} | – | {mm2(b.get('cpu_subsystem_i'))} "
-              f"| in CPU subsystem | {f3(b['wns'])} | {f1(b.get('f_max'))} |")
-            for cfg in vic:
-                T, r = ref_run(res[cfg])
-                if not r:
-                    continue
-                d = r["d"]
-                w(f"| {cfg} (T={T}) | {mm2(d['total'])} | {100 * (d['total'] / b['total'] - 1):+.1f}% | {mm2(d['stdcell'])} "
-                  f"| {100 * (d['stdcell'] / b['stdcell'] - 1):+.1f}% | {mm2(d.get('cpu_subsystem_i'))} | {mm2(d.get('v_core'))} "
-                  f"| {f3(d['wns'])} | {f1(d.get('f_max'))} |")
-            w("")
-            w("CVE2-V integrates its vector unit in the CPU pipeline (`cpu_subsystem_i`) and keeps the vector registers "
-              "in SRAM; Vicuna is a separate coprocessor with a dedicated register file. The host CPUs differ "
-              "(CVE2 vs. CV32E40X).")
-            w("")
+            w(f"| {BASE} | {Tb} | {mm2(b['total'])} | – | – | – | – | {mm2(b.get(CPU))} | – | – "
+              f"| {f3(b['wns'])} | {f1(b.get('f_max'))} |")
+        for cfg in vec:
+            T, r = ref_run(res[cfg])
+            Tb, rb = base_run(res, T) if r else (None, None)
+            if not r or not rb:
+                w(f"| {cfg} | – | ({'no successful CVE2 compile' if r else 'no successful compile'}) |" + "|" * 9)
+                continue
+            d, o = r["d"], overhead(r["d"], rb["d"])
+            w(f"| {cfg} | {T} / {Tb} | {mm2(d['total'])} | {mm2(o.get('d_soc'))} | {pct_s(o.get('d_soc_pct'), True)} "
+              f"| {mm2(o.get('d_logic'))} | {pct_s(o.get('d_logic_pct'), True)} | {mm2(d.get(CPU))} "
+              f"| {kge(o.get('d_cpu'), d['nand2_area'])} "
+              f"| {f2(o.get('cpu_ratio'))}× | {f3(d['wns'])} | {f1(d.get('f_max'))} |")
+        w("")
+        w("Both architectures use the same CVE2 core and SoC; ANT-V's vector extension is inside `cpu_subsystem_i` and "
+          "its vector registers are in the SoC SRAM, which is identical in all configurations. ΔA_CPU is therefore the "
+          "logic cost of the vector extension (including any change ANT-V makes to the scalar pipeline).")
+        w("")
 
     # ---- power
     w("## 8. Power (leakage only)")
     w("")
-    w("| Config | T (ns) | Total leakage (mW) | Vicuna leakage (mW) | CPU subsystem leakage (mW) | Memory subsystem leakage (mW) |")
-    w("|---|---|---|---|---|---|")
+    w("| Config | T (ns) | Total leakage (mW) | CPU subsystem leakage (mW) | Memory subsystem leakage (mW) |")
+    w("|---|---|---|---|---|")
     for cfg, c in res.items():
         T, r = ref_run(c)
         if r:
             p = r["power"]
             g = lambda k: f3(p.get(k, {}).get("leak_mW"))
-            w(f"| {cfg} | {T} | {g('core_v_mini_mcu')} | {g('v_core')} | {g('cpu_subsystem_i')} | {g('memory_subsystem_i')} |")
+            w(f"| {cfg} | {T} | {g('core_v_mini_mcu')} | {g(CPU)} | {g('memory_subsystem_i')} |")
     w("")
     w(f"Leakage at `{p0.get('op_cond', '?')}` (worst-case corner). Dynamic power is **not reported**: `report_power` was "
       "run without switching activity (default toggle rates, no SAIF), ideal clocks and zero wire load, so its dynamic "
@@ -539,15 +630,9 @@ def report(rd, res):
         "Hierarchy is preserved (`-no_autoungroup -no_boundary_optimization`, no retiming) to measure blocks "
         "separately; a flattened, retimed compile would give somewhat smaller area / higher f_max.",
         "The SRAM area (16 macros, 512 KiB) dominates the total and is identical in all configurations.",
-        "ASIC and FPGA results use different Vicuna register-file implementations (`VREG_ASIC` vs. `VREG_GENERIC`) "
-        "and reset styles (asynchronous vs. synchronous); the vector register file is still flip-flop based (no SRAM "
-        "macro: Vicuna needs several same-cycle read ports and combinational read).",
-        "HIGH uses `VMEM_W=32` instead of 512 (X-HEEP data bus and `XIF_MEM_W` are 32 bits).",
-        "Vicuna RTL was modified: (1) for Design Compiler 2020.09, `function static` → `function automatic` and the "
-        "computed address-width parameter arrays `VADDR_*` changed from unpacked to packed (no functional change); "
-        "(2) the upstream `VREG_ASIC` register file wrote its array from one `always_ff` per read/write-port pair "
-        "(multiple drivers, not synthesizable) and was rewritten with a single write process; (3) `VREG_TYPE`, "
-        "`MUL_TYPE` and `ASYNC_RESET` made configurable in `config.mk`. See `main_tree_vs_<rev>.patch`.",
+        "ANT-V's vector registers (32 × VLEN bits) occupy part of the SoC SRAM (`vrf` section, 64 KiB): they cost no "
+        "logic area here, but that SRAM is not available to programs. VLEN is limited to 16384 bits by this section.",
+        "The ANT-V configurations differ only in VLEN (see §3).",
         "Max-transition / max-capacitance violations reported by `report_qor` (design rules) are listed in "
         "`results.json` (`max_trans_viol`, `max_cap_viol`).",
     ]
@@ -557,12 +642,12 @@ def report(rd, res):
     w("## 10. Files")
     w("")
     w("- `<CFG>/meta.json`: parameters, exact commands, git revision, timing of the run.")
-    w("- `<CFG>/vproc_config.sv`, `core_v_mini_mcu_pkg.sv`, `core_v_mini_mcu.sv`: generated RTL configuration that was synthesized.")
+    w("- `<CFG>/core_v_mini_mcu_pkg.sv`, `core_v_mini_mcu.sv`, `cpu_subsystem.sv`: generated RTL configuration that was synthesized.")
     w("- `<CFG>/elab/`: elaboration log, `reference_elab.rpt`, errors.")
     w("- `<CFG>/T<period>/`: `qor.rpt`, `area.rpt` (hierarchical), `timing_worst10.rpt`, `timing_index200.rpt`, "
       "`timing_hold.rpt`, `power.rpt`, `clock_gating.rpt`, `clocks.rpt`, `synth.log`, `metrics_dc.txt`, `command.txt`.")
     w("- `dc_flow/`: DC scripts used (dc_script, libraries, constraints, metrics).")
-    w("- `main_tree_vs_<rev>.patch`: uncommitted changes of the main tree at run time.")
+    w("- `main_tree_vs_<rev>.patch`: uncommitted changes of the tree at run time.")
     w("")
     return "\n".join(L)
 
@@ -573,17 +658,22 @@ def flat(res):
         for T, r in c["runs"].items():
             d, q = r["d"], r["qor"]
             g = q.get("groups", {}).get("SYSTEM_CLK", {})
+            # overhead vs. the CVE2 run at the same period (if it compiled)
+            b = ok_runs(res[BASE]).get(T) if cfg != BASE and BASE in res and r["status"] == "OK" else None
+            o = overhead(d, b["d"]) if b else {}
             row = {"config": cfg, "period_ns": float(T), "status": r["status"],
+                   "rv32vx": rv32vx(c), "vlen": c["pkg"].get("VLEN") if rv32vx(c) else None,
                    "total_area_um2": d.get("total"), "sram_area_um2": d.get("macro"),
                    "stdcell_area_um2": d.get("stdcell"), "top_glue_um2": d.get("top_glue"),
                    "nand2_area_um2": d.get("nand2_area"),
                    "wns_ns": d.get("wns"), "tns_ns": g.get("tns"), "violating_paths": g.get("nvp"),
                    "t_min_ns": d.get("t_min"), "f_max_mhz": d.get("f_max"), "met": d.get("met"),
-                   "vicuna_pct_total": d.get("vicuna_pct_total"), "vicuna_pct_logic": d.get("vicuna_pct_logic"),
-                   "vicuna_overhead_pct": d.get("vicuna_overhead_pct"),
-                   "vicuna_overhead_logic_pct": d.get("vicuna_overhead_logic_pct"),
+                   "antv_blocks_area_um2": d.get("antv_total"),
+                   "cpu_pct_total": d.get("cpu_pct_total"), "cpu_pct_logic": d.get("cpu_pct_logic"),
+                   "delta_total_vs_cve2_um2": o.get("d_soc"), "delta_stdcell_vs_cve2_um2": o.get("d_logic"),
+                   "delta_cpu_vs_cve2_um2": o.get("d_cpu"), "cpu_ratio_vs_cve2": o.get("cpu_ratio"),
                    "leak_total_mW": r["power"].get("core_v_mini_mcu", {}).get("leak_mW"),
-                   "leak_vicuna_mW": r["power"].get("v_core", {}).get("leak_mW"),
+                   "leak_cpu_mW": r["power"].get(CPU, {}).get("leak_mW"),
                    "leaf_cells": q.get("leaf_cells"), "seq_cells": q.get("seq_cells"),
                    "max_trans_viol": q.get("max_trans_viol"), "max_cap_viol": q.get("max_cap_viol"),
                    "dc_elapsed_s": r["log"].get("elapsed_s"), "dc_mem_MB": r["log"].get("mem_MB"),
@@ -592,6 +682,8 @@ def flat(res):
                    "crit_blocks": r["metrics"].get("setup.SYSTEM_CLK.blocks")}
             for s in SUBSYSTEMS:
                 row[f"area_{s}_um2"] = d.get(s)
+            for mod in ANTV_MODULES:
+                row[f"area_{mod}_um2"] = d.get("antv_blocks", {}).get(mod)
             rows.append(row)
     return rows
 
@@ -603,7 +695,7 @@ def main():
         f.write(report(rd, res))
     rows = flat(res)
     with open(os.path.join(rd, "results.json"), "w") as f:
-        json.dump({"runs": rows, "configs": {k: {"meta": v["meta"], "vproc_config": v["vproc"]}
+        json.dump({"runs": rows, "configs": {k: {"meta": v["meta"], "core_v_mini_mcu_pkg": v["pkg"]}
                                              for k, v in res.items()}}, f, indent=2)
     if rows:
         keys = list(rows[0].keys())

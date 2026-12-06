@@ -7,12 +7,12 @@
 # Writes into <out_dir>:
 #   util_flat.rpt          report_utilization (whole design)
 #   util_hier_top.rpt      report_utilization -hierarchical (depth 4)
-#   util_hier_vicuna.rpt   report_utilization -hierarchical of v_core (if present)
 #   util_hier_cpu.rpt      report_utilization -hierarchical of cpu_subsystem_i
+#                          (CVE2 / ANT-V core, incl. ANT-V's vector logic; depth 8)
 #   timing_summary.rpt     report_timing_summary
 #   clock_interaction.rpt  report_clock_interaction
 #   timing_critical.rpt    detailed report of the critical sys-clock path(s)
-#   timing_vicuna.rpt      detailed report of Vicuna internal / boundary paths
+#   timing_cpu.rpt         detailed report of CPU internal / boundary paths
 #   power.rpt              report_power (vectorless)
 #   metrics.json           machine-readable numbers used by make_report.py
 
@@ -28,8 +28,8 @@ open_checkpoint $dcp
 if {$mode eq "synth"} {
     report_utilization -file $out/util_flat_SYNTH.rpt
     report_utilization -hierarchical -hierarchical_depth 4 -file $out/util_hier_top_SYNTH.rpt
-    set vc [get_cells -quiet -hier -filter {NAME =~ "*/core_v_mini_mcu_i/v_core"}]
-    if {[llength $vc]} { report_utilization -hierarchical -hierarchical_depth 10 -cells $vc -file $out/util_hier_vicuna_SYNTH.rpt }
+    set cpu [get_cells -quiet -hier -filter {NAME =~ "*/core_v_mini_mcu_i/cpu_subsystem_i"}]
+    if {[llength $cpu]} { report_utilization -hierarchical -hierarchical_depth 8 -cells $cpu -file $out/util_hier_cpu_SYNTH.rpt }
     # Synthesis may re-parent logic (e.g. DSP-mapped multipliers) to the top
     # level; list the top-level cells so they can be attributed by name.
     array set c {}
@@ -100,10 +100,8 @@ proc path_json {p T} {
 report_utilization -file $out/util_flat.rpt
 report_utilization -hierarchical -hierarchical_depth 4 -file $out/util_hier_top.rpt
 
-set vc  [get_cells -quiet -hier -filter {NAME =~ "*/core_v_mini_mcu_i/v_core"}]
 set cpu [get_cells -quiet -hier -filter {NAME =~ "*/core_v_mini_mcu_i/cpu_subsystem_i"}]
-if {[llength $vc]}  { report_utilization -hierarchical -hierarchical_depth 10 -cells $vc  -file $out/util_hier_vicuna.rpt }
-if {[llength $cpu]} { report_utilization -hierarchical -hierarchical_depth 6  -cells $cpu -file $out/util_hier_cpu.rpt }
+if {[llength $cpu]} { report_utilization -hierarchical -hierarchical_depth 8 -cells $cpu -file $out/util_hier_cpu.rpt }
 
 report_timing_summary -max_paths 10 -report_unconstrained -file $out/timing_summary.rpt
 report_clock_interaction -file $out/clock_interaction.rpt
@@ -147,7 +145,7 @@ proc seq_in {cell} {
     return [get_cells -quiet -hier -filter "NAME =~ \"[get_property NAME $cell]/*\" && IS_SEQUENTIAL"]
 }
 set scopes [list]
-foreach {name cell} [list vicuna $vc cpu $cpu] {
+foreach {name cell} [list cpu $cpu] {
     if {![llength $cell]} { continue }
     set seq  [seq_in $cell]
     # sequential cells outside the scope (start/end-point based definition)
@@ -156,18 +154,23 @@ foreach {name cell} [list vicuna $vc cpu $cpu] {
     set into     [get_timing_paths -quiet -setup -from $oseq -to $seq  -max_paths 1]
     set outof    [get_timing_paths -quiet -setup -from $seq  -to $oseq -max_paths 1]
     lappend scopes "[jstr $name]: {\"internal\": [path_json $internal $T], \"inbound\": [path_json $into $T], \"outbound\": [path_json $outof $T], \"n_seq_cells\": [llength $seq]}"
-    if {$name eq "vicuna"} {
-        foreach {lbl pp} [list INTERNAL $internal INBOUND $into OUTBOUND $outof] {
-            if {[llength $pp]} {
-                set fh [open $out/timing_vicuna.rpt a]; puts $fh "\n######## Vicuna $lbl worst path"; close $fh
-                report_timing -of_objects $pp -append -file $out/timing_vicuna.rpt
-            }
+    foreach {lbl pp} [list INTERNAL $internal INBOUND $into OUTBOUND $outof] {
+        if {[llength $pp]} {
+            set fh [open $out/timing_$name.rpt a]; puts $fh "\n######## $name $lbl worst path"; close $fh
+            report_timing -of_objects $pp -append -file $out/timing_$name.rpt
         }
     }
 }
 
-# Count of Vicuna / vproc cells (sanity check for presence/absence)
-set n_vproc [llength [get_cells -quiet -hier -filter {NAME =~ "*v_core*" && IS_PRIMITIVE}]]
+# Instances of ANT-V's extra RTL modules (its cve2_vector.core) in the netlist:
+# presence check, 0 for the scalar CVE2. Informative: synthesis may flatten
+# small modules into their parent.
+set ANTV_MODULES {cve2_vrf_interface cve2_agu cve2_lsu_interface cve2_dmem_switch \
+                  cve2_cs_registers_vec cve2_multdiv_fast_fracturable cve2_fracturable_adder}
+set n_antv 0
+foreach mod $ANTV_MODULES {
+    incr n_antv [llength [get_cells -quiet -hier -filter "IS_PRIMITIVE == 0 && (REF_NAME =~ ${mod}* || ORIG_REF_NAME =~ ${mod}*)"]]
+}
 
 # ---------------------------------------------------------------- json
 set fh [open $out/metrics.json w]
@@ -176,7 +179,7 @@ puts $fh "  \"vivado_version\": [jstr [version -short]],"
 puts $fh "  \"part\": [jstr [get_property PART [current_design]]],"
 puts $fh "  \"sys_clock\": [jstr [get_property NAME $clk]],"
 puts $fh "  \"sys_clock_period_ns\": $T,"
-puts $fh "  \"n_vicuna_primitives\": $n_vproc,"
+puts $fh "  \"n_antv_instances\": $n_antv,"
 puts $fh "  \"fmax\": {\"tmin_ns\": $tmax, \"fmax_mhz\": [expr {$tmax > 0 ? 1000.0 / $tmax : "null"}], \"paths_examined\": [llength $ps], \"paths_with_exceptions_skipped\": $n_exc, \"bound_complete\": [expr {$complete ? "true" : "false"}]},"
 puts $fh "  \"critical_path\": [path_json $crit $T],"
 puts $fh "  \"wns_sys\": [path_json $wns_sys $T],"
