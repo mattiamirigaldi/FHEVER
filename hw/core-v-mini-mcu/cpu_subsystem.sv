@@ -59,8 +59,17 @@ module cpu_subsystem
 
   if (CPU_TYPE == cv32e20) begin : gen_cv32e20
 
+    // ANT-V (hw/vendor/edge_group_polito_antv): cve2 with a subset of RVV.
+    // RV32VX = 0 is the scalar cve2. With RV32VX = 1 the 32 vector registers
+    // (VLEN bits each) live in SRAM from VRF_START_ADDR_FULL (the linker's vrf
+    // section) and are accessed through the data port. Set with
+    // make mcu-gen RV32VX=<0|1> VLEN=<bits>.
     cve2_top #(
-        .RV32M(cve2_pkg::RV32MSingleCycle)
+        .RV32M(cve2_pkg::RV32MSingleCycle),
+        .RV32VX(core_v_mini_mcu_pkg::RV32VX),
+        .VLEN(core_v_mini_mcu_pkg::VLEN),
+        .VRF_START_ADDR(core_v_mini_mcu_pkg::VRF_START_ADDR_FULL),
+        .XInterface(1'b0)
     ) cv32e20_i (
         .clk_i(clk_i),
         .rst_ni(rst_ni),
@@ -89,6 +98,18 @@ module cpu_subsystem
         .data_rvalid_i(core_data_resp_i.rvalid),
         .data_err_i   (1'b0),
 
+        // ANT-V's CV-X-IF (XInterface = 0): unused
+        .x_issue_valid_o (),
+        .x_issue_ready_i (1'b0),
+        .x_issue_req_o   (),
+        .x_issue_resp_i  ('0),
+        .x_register_o    (),
+        .x_commit_valid_o(),
+        .x_commit_o      (),
+        .x_result_valid_i(1'b0),
+        .x_result_ready_o(),
+        .x_result_i      ('0),
+
         .irq_software_i(irq_i[3]),
         .irq_timer_i   (irq_i[7]),
         .irq_external_i(irq_i[11]),
@@ -96,6 +117,7 @@ module cpu_subsystem
         .irq_nm_i      (1'b0),
 
         .debug_req_i(debug_req_i),
+        .debug_halted_o(),
         .fetch_enable_i(fetch_enable),
         .crash_dump_o(),
 

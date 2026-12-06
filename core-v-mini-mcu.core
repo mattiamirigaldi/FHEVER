@@ -14,6 +14,8 @@ filesets:
     - openhwgroup.org:ip:cv32e40p
     - openhwgroup.org:ip:cv32e40x
     - openhwgroup:cve2:cve2_core:0.1
+    - polito:cve2:cve2_vector:0.1
+    - lowrisc:prim:ram_1p_pkg
     - esl_epfl:ip:cv32e40px
     - pulp-platform.org:ip:gpio
     - pulp-platform.org::common_cells
@@ -39,6 +41,11 @@ filesets:
     - esl_epfl:ip:obi_spi_slave
     files:
     - hw/core-v-mini-mcu/core_v_mini_mcu.sv
+    # ANT-V (cv32e20) top level and register file, listed here instead of its
+    # polito:cve2:cve2_top core: that core also brings in a behavioural
+    # cve2_clock_gate, which X-HEEP provides per target (simulation, FPGA, TSMC65)
+    - hw/vendor/edge_group_polito_antv/rtl/cve2_register_file_ff.sv
+    - hw/vendor/edge_group_polito_antv/rtl/cve2_top.sv
     - hw/core-v-mini-mcu/cpu_subsystem.sv
     - hw/core-v-mini-mcu/memory_subsystem.sv
     - hw/core-v-mini-mcu/xbar_varlat_one_to_n.sv
@@ -116,7 +123,7 @@ filesets:
   rtl-sky130:
     files:
     - hw/asic/sky130/sram_wrapper.sv
-    - hw/vendor/openhwgroup_cv32e20/bhv/cve2_sim_clock_gate.sv #as for now use the simulation clk gating
+    - hw/vendor/edge_group_polito_antv/rtl/cve2_clock_gate.sv #as for now use the simulation clk gating
     - hw/vendor/openhwgroup_cv32e40p/bhv/cv32e40p_sim_clock_gate.sv
     - hw/vendor/pulp_platform_tech_cells_generic/src/deprecated/pulp_clk_cells.sv #as for now use the simulation clk cells
     - hw/vendor/pulp_platform_tech_cells_generic/src/deprecated/cluster_clk_cells.sv #as for now use the simulation clk cells

@@ -1,0 +1,63 @@
+// Copyright 2025 EDGE Group, Politecnico di Torino
+// Solderpad Hardware License, Version 2.1, see LICENSE.md for details.
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+//
+// ANT-V: the cve2 (CV32E20) core with a subset of the RISC-V vector
+// extension (RVV 1.0) and memory-mapped vector registers. It replaces the
+// upstream openhwgroup cve2: same module names and core VLNVs
+// (openhwgroup:cve2:*), plus polito:cve2:cve2_vector. With RV32VX = 0 it is
+// the scalar cve2.
+{
+  name: "edge_group_polito_antv",
+  target_dir: "edge_group_polito_antv",
+
+  upstream: {
+    url: "https://github.com/edge-group-polito/ANT-V.git",
+    rev: "69816169b33b14fe422d8e2090b6b19672910685",
+  },
+
+  patch_dir: "patches/edge_group_polito_antv",
+
+  exclude_from_upstream: [
+    "ci",
+    "dv",
+    "examples",
+    "formal",
+    "doc",
+    "shared",
+    "util",
+    "scripts",
+    "vendor/eembc_coremark",
+    "vendor/eembc_coremark.lock.hjson",
+    "vendor/google_riscv-dv",
+    "vendor/google_riscv-dv.lock.hjson",
+    "vendor/google_riscv-dv.vendor.hjson",
+    "vendor/lowrisc_ip.lock.hjson",
+    "vendor/lowrisc_ip.vendor.hjson",
+    "vendor/patches",
+    "vendor/lowrisc_ip/ip",
+    "vendor/lowrisc_ip/lint",
+    "vendor/lowrisc_ip/util",
+    "vendor/lowrisc_ip/dv/tools",
+    "vendor/lowrisc_ip/dv/verilator",
+    "vendor/lowrisc_ip/dv/sv/common_ifs",
+    "vendor/lowrisc_ip/dv/sv/csr_utils",
+    "vendor/lowrisc_ip/dv/sv/dv_base_reg",
+    "vendor/lowrisc_ip/dv/sv/dv_lib",
+    "vendor/lowrisc_ip/dv/sv/mem_bkdr_util",
+    "vendor/lowrisc_ip/dv/sv/mem_model",
+    "vendor/lowrisc_ip/dv/sv/str_utils",
+    ".github",
+    ".readthedocs.yaml",
+    "azure-pipelines.yml",
+    "check_tool_requirements.core",
+    ".clang-format",
+    "CONTRIBUTING.md",
+    "CREDITS.md",
+    ".gitignore",
+    "Makefile",
+    "python-requirements.txt",
+    ".svlint.toml",
+    "tool_requirements.py"
+  ]
+}

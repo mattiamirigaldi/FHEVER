@@ -44,7 +44,7 @@ LINKER   ?= on_chip
 TARGET   	?= sim
 X_HEEP_CFG  ?= configs/seal_embedded.hjson
 PADS_CFG ?= configs/pad_cfg.hjson
-VLEN 			?= 2056
+VLEN 			?= 2048
 RV32VX    ?= 1 #default to 1 for now
 PYTHON_X_HEEP_CFG ?= 
 
