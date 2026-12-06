@@ -171,14 +171,14 @@ dc_elaborate() {
 }
 
 # ANT-V presence in the elaborated design. Informative only (never fails the
-# build): the ANT-V RTL is not vendored in hw/vendor yet. With RV32VX=1 the
-# CPU should contain ANT-V's vector register-file interface (cve2_vrf_interface).
+# build). With RV32VX=1 the CPU contains ANT-V's vector register-file
+# interface (cve2_vrf_interface); without it RV32VX did not reach cve2_top.
 check_antv() {
   [ "$(pval RV32VX)" = 1 ] || return 0
   if grep -q "cve2_vrf_interface" "$OUT/elab/reference_elab.rpt" 2>/dev/null; then
     log "  verified: ANT-V vector modules elaborated (cve2_vrf_interface found)"
   else
-    log "  NOTE: no cve2_vrf_interface in the elaborated design (ANT-V RTL not vendored?)"
+    log "  NOTE: no cve2_vrf_interface in the elaborated design (RV32VX not passed to cve2_top?)"
     NOTE[$CFG]="RV32VX=1 but no ANT-V cve2_vrf_interface in the elaborated design"
   fi
 }

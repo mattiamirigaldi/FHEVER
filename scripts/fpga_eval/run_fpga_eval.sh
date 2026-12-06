@@ -112,15 +112,15 @@ check_pkg() {
 }
 
 # ANT-V presence in the synthesized design. Informative only (never fails the
-# build): the ANT-V RTL is not vendored in hw/vendor yet. With RV32VX=1 the
-# CPU should contain ANT-V's vector register-file interface (cve2_vrf_interface).
+# build). With RV32VX=1 the CPU contains ANT-V's vector register-file
+# interface (cve2_vrf_interface); without it RV32VX did not reach cve2_top.
 check_antv() {
   [ "$(pval RV32VX)" = 1 ] || return 0
   local n; n=$(python3 -c "import json;print(json.load(open('$OUT/metrics/metrics.json')).get('n_antv_instances', 0))" 2>/dev/null)
   if grep -q "synthesizing module 'cve2_vrf_interface" "$OUT/logs/synth_runme.log" 2>/dev/null; then
     log "  verified: ANT-V vector modules synthesized (cve2_vrf_interface; ${n:-?} ANT-V module instances in the routed netlist)"
   else
-    log "  NOTE: cve2_vrf_interface not synthesized (ANT-V RTL not vendored?)"
+    log "  NOTE: cve2_vrf_interface not synthesized (RV32VX not passed to cve2_top?)"
     NOTE[$CFG]="RV32VX=1 but no ANT-V cve2_vrf_interface in the synthesis log"
   fi
 }

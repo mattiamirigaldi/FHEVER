@@ -8,7 +8,7 @@ This project accelerates the CKKS encryption of [SEAL-Embedded](https://github.c
 
 The presets are defined once in `scripts/seal_benchmark/common.sh` (`CONFIGS`) and passed to `make mcu-gen CPU=cv32e20 RV32VX=<0|1> VLEN=<bits>`.
 
-> **Status.** ANT-V is not vendored yet: `hw/vendor/openhwgroup_cv32e20` is still the upstream cve2, so `RV32VX` and `VLEN` only reach the generated package (`core_v_mini_mcu_pkg.sv`) until ANT-V is vendored into `hw/vendor` and `cpu_subsystem.sv.tpl` passes them to its `cve2_top`. The SEAL_embedded_rvv kernels also use some RVV instructions outside ANT-V's documented subset (see [its README](sw/applications/SEAL_embedded_rvv/README.md#porting-to-ant-v)). Results tables in the documentation are empty until the new system is benchmarked.
+> **Status.** ANT-V (rev 6981616) is vendored in `hw/vendor/edge_group_polito_antv` and wired into `cpu_subsystem.sv.tpl`: `RV32VX` and `VLEN` reach its `cve2_top`, and the Verilator model builds for all three configurations. [antv_rvv_test](sw/applications/antv_rvv_test/README.md) checks its vector instructions. Several that the SEAL_embedded_rvv kernels need are missing (`vmulhu`, `vrgather`, `vid`, `vrsub`, `vsrl`) or give wrong results (`vsub`, `vsse32`), so the vector encryption does not run correctly on ANT-V yet (see [its README](sw/applications/SEAL_embedded_rvv/README.md#porting-to-ant-v)). Results tables in the documentation are empty until the new system is benchmarked.
 
 | Task | Command | Details |
 |---|---|---|

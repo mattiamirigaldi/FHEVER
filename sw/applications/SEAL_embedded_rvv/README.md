@@ -117,7 +117,17 @@ ANT-V executes vector instructions on cve2's 32-bit datapath (fracturable adder 
 
 ### Porting to ANT-V
 
-The kernels were written for a full RVV 1.0 (Zve32x) unit. Besides the instructions ANT-V documents (`vsetvli`, `vle32`/`vse32`, `vsse32`, `vadd`, `vsub`, `vmul`, `vand`, `vminu`), they use `vmulhu.vv`/`.vx` (Barrett and Shoup multiplication), `vrgather.vv` and `vid.v` (periodic twiddle patterns of `kl_reuse`/`kl_lazy`), `vrsub.vx`/`.vi` and `vsrl.vi`, which are not in [ANT-V's supported instruction list](https://github.com/edge-group-polito/ANT-V/blob/main/doc/vector_extension.md).
+The kernels were written for a full RVV 1.0 (Zve32x) unit. Besides the instructions ANT-V documents (`vsetvli`, `vle32`/`vse32`, `vsse32`, `vadd`, `vsub`, `vmul`, `vand`, `vminu`), they use `vmulhu.vv`/`.vx` (Barrett and Shoup multiplication), `vrgather.vv` and `vid.v` (periodic twiddle patterns of `kl_reuse`/`kl_lazy`), `vrsub.vx`/`.vi` and `vsrl.vi`, which are not in [ANT-V's supported instruction list](../../../hw/vendor/edge_group_polito_antv/README.md#4-supported-instructions).
+
+[antv_rvv_test](../antv_rvv_test/README.md) runs each of these instructions, in the form the kernels use, on the Verilator model. On ANT-V rev 6981616 (VLEN2048 and VLEN4096 give the same result):
+
+| Status | Instructions |
+|---|---|
+| work | `vsetvli` with an AVL register, `vle32.v`, `vse32.v`, `vadd.vv/.vx`, `vmul.vv/.vx`, `vminu.vv/.vx`, `vand.vx`, and register groups up to m8 |
+| illegal instruction | `vmulhu.vv/.vx`, `vrgather.vv`, `vid.v`, `vrsub.vx/.vi`, `vsrl.vi` |
+| wrong result | `vsub.vv/.vx` (operands reversed), `vsse32.v` (wrong address from the second element), `vsetvli rd, x0` (vl = 0) |
+
+`rvv_vlmax()` and `rvv_vlmax_e32m1()` work around `vsetvli rd, x0` by passing AVL = ~0. The other issues remain, so the vector encryption does not yet run correctly on ANT-V. The causes, with their RTL locations, are in [antv_rvv_test/README.md](../antv_rvv_test/README.md#results-on-ant-v-rev-6981616).
 
 ## Methodology
 
