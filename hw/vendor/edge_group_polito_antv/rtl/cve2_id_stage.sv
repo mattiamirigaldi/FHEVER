@@ -220,6 +220,9 @@ module cve2_id_stage #(
   logic        illegal_insn_dec;
   cve2_pkg::dotp_ctrl_t dotp_dec;
   logic        illegal_dotp_sew;
+  logic        vswap_ops;        // vsub, shifts: swap the ALU operands (vs2 op vs1/rs1/imm)
+  logic        vsew32_only;      // vector shifts: legal only with SEW = 32
+  logic        illegal_vec_sew;  // dot product or shift with SEW != 32
   logic        ebrk_insn;
   logic        mret_insn_dec;
   logic        dret_insn_dec;
@@ -374,7 +377,7 @@ module cve2_id_stage #(
     // Result Interface
     assign x_result_ready_o = 1'b1;
     if (RV32VX) begin
-      assign illegal_insn_o = instr_valid_i & ((illegal_csr_insn_i | (x_issue_valid_o & x_issue_ready_i & ~x_issue_resp_i.accept)) | (vrf_req_o && illegal_vec_csr_insn_i) | illegal_dotp_sew);
+      assign illegal_insn_o = instr_valid_i & ((illegal_csr_insn_i | (x_issue_valid_o & x_issue_ready_i & ~x_issue_resp_i.accept)) | (vrf_req_o && illegal_vec_csr_insn_i) | illegal_vec_sew);
       assign multicycle_done = lsu_req_dec ? lsu_resp_valid_i : (illegal_insn_dec ? coproc_done : (vrf_req_o ? vector_done_i : ex_valid_i));
 
     end else begin
@@ -409,7 +412,7 @@ module cve2_id_stage #(
     assign unused_x_result_valid = x_result_valid_i;
     assign unused_x_result       = x_result_i;
     if (RV32VX) begin
-      assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec | illegal_dotp_sew) | (vrf_req_o && illegal_vec_csr_insn_i);
+      assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec | illegal_vec_sew) | (vrf_req_o && illegal_vec_csr_insn_i);
       assign multicycle_done = lsu_req_dec ? lsu_resp_valid_i : (vrf_req_o ? vector_done_i : ex_valid_i);
     end else begin
       assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec);  
@@ -727,6 +730,8 @@ module cve2_id_stage #(
     .imm_vcfg_o(imm_vcfg),              // immediate for vector configuration
     .vl_max_o(vl_max_o),                // set vl to VLMAX
     .vl_keep_o(vl_keep),              // keep current value of vl
+    .vswap_ops_o(vswap_ops),
+    .vsew32_only_o(vsew32_only),
     // LSU
     .unit_stride_o(unit_stride),
     .vmem_ops_eew_o(vmem_ops_eew),     // element width for vector memory operations
@@ -749,7 +754,9 @@ module cve2_id_stage #(
       assign illegal_dotp_sew = 1'b0;
       assign dotp_o           = '0;
     end
-    assign vrf_req_o = vrf_req & instr_executing & ~illegal_dotp_sew;
+    // the vector shifts use the 32-bit shifter: SEW = 32 only, as the dot products
+    assign illegal_vec_sew = illegal_dotp_sew | (vsew32_only && (vsew_i != VSEW_32));
+    assign vrf_req_o = vrf_req & instr_executing & ~illegal_vec_sew;
     assign vrf_slide_op_o = vrf_slide_op & instr_executing;
     assign is_slide_up_o = is_slide_up & instr_executing;
     assign unit_stride_o = unit_stride & instr_executing;
@@ -757,6 +764,7 @@ module cve2_id_stage #(
     assign vmem_ops_eew_o = vmem_ops_eew & {3{instr_executing}};
   end else begin
     assign illegal_dotp_sew = 1'b0;
+    assign illegal_vec_sew  = 1'b0;
     assign dotp_o    = '0;
     assign vrf_req_o = 1'b0;
     assign vrf_slide_op_o = 1'b0;
@@ -900,8 +908,14 @@ module cve2_id_stage #(
   assign csr_op_en_o             = csr_access_o & instr_executing & instr_id_done_o;
 
   assign alu_operator_ex_o           = alu_operator;
-  assign alu_operand_a_ex_o          = alu_operand_a;
-  assign alu_operand_b_ex_o          = (slide_addr_req_i) ? slide_base_addr_i : alu_operand_b;
+  // vsub and the vector shifts compute vs2 op vs1/rs1/imm, but vs2 is on operand b and the ALU
+  // computes a op b: swap the operands. vsetvl(i) rd, x0 (rd != x0) sets vl = VLMAX: AVL = ~0.
+  logic vswap;
+  assign vswap = RV32VX & vswap_ops;
+  assign alu_operand_a_ex_o          = (RV32VX && vl_max_o) ? 32'hFFFF_FFFF :
+                                       vswap ? alu_operand_b : alu_operand_a;
+  assign alu_operand_b_ex_o          = (slide_addr_req_i) ? slide_base_addr_i :
+                                       vswap ? alu_operand_a : alu_operand_b;
 
   assign mult_en_ex_o                = mult_en_id;
   assign div_en_ex_o                 = div_en_id;

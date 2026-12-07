@@ -306,6 +306,7 @@ module cve2_core import cve2_pkg::*; #(
   vsew_e vsew_q;
   //vlmul_e vlmul_q;
   logic [31:0] vl_q, vl_d;
+  logic [31:0] vtype_q;  // vtype CSR, read with csrr
   logic illegal_vec_csr_insn;
   // EEW/EMUL
   logic [2:0] vmem_ops_eew;
@@ -1479,6 +1480,8 @@ module cve2_core import cve2_pkg::*; #(
 
     // RV32VX related CSRs
     .csr_vrfaddr_o (csr_vrf_addr_start),
+    .csr_vl_i      (vl_q),
+    .csr_vtype_i   (vtype_q),
 
     .pc_if_i(pc_if),
     .pc_id_i(pc_id),
@@ -1531,6 +1534,7 @@ module cve2_core import cve2_pkg::*; #(
       .vsew_o (vsew_q),
       .vlmul_o (),//(vlmul_q),
       .vl_o   (vl_q),
+      .vtype_o(vtype_q),
       .illegal_vec_csr_insn_o(illegal_vec_csr_insn)
     );
   end else begin : gen_no_csr_vec
@@ -1541,6 +1545,7 @@ module cve2_core import cve2_pkg::*; #(
     assign vsew_q = vsew_e'(0);
     //assign vlmul_q = 2'b0;
     assign vl_q = 32'b0;
+    assign vtype_q = 32'b0;
     assign illegal_vec_csr_insn = 1'b0;
   end
 

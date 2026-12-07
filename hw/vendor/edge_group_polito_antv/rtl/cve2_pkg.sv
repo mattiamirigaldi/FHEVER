@@ -495,6 +495,11 @@ package cve2_pkg;
     // Custom CSRs encoding space R/W 0x800-0x8FF
     CSR_VRFADDR       = 12'h8E0,
 
+    // RVV read-only CSRs
+    CSR_VL            = 12'hC20,
+    CSR_VTYPE         = 12'hC21,
+    CSR_VLENB         = 12'hC22,
+
     // Machine Counter/Timers
     CSR_MCOUNTINHIBIT  = 12'h320,
     CSR_MHPMEVENT3     = 12'h323,

@@ -43,6 +43,7 @@ module cve2_cs_registers_vec
   output vsew_e              vsew_o,
   output vlmul_e             vlmul_o,
   output logic [31:0]        vl_o,
+  output logic [31:0]        vtype_o,  // vtype CSR: vill, vma, vta, vsew, vlmul
   output logic               illegal_vec_csr_insn_o
 
 );
@@ -307,6 +308,7 @@ module cve2_cs_registers_vec
   assign vsew_o   = vsew_q;
   assign vlmul_o  = vlmul_q;
   assign vl_o     = vl_q;
+  assign vtype_o  = {vill_q, 23'b0, vma_vta_q, vsew_q, vlmul_q};
   assign vrf_vl_o = vl_d;
 
 

@@ -86,6 +86,8 @@ module cve2_cs_registers #(
 
   // Custom RV32VCX CSRs
   output logic [31:0]          csr_vrfaddr_o, 
+  input  logic [31:0]          csr_vl_i,              // RVV vl (read-only CSR)
+  input  logic [31:0]          csr_vtype_i,           // RVV vtype (read-only CSR)
 
   input  logic [31:0]          pc_if_i,
   input  logic [31:0]          pc_id_i,
@@ -413,6 +415,20 @@ import cve2_pkg::*;
       end
 
       
+      // RVV read-only CSRs (writes are illegal: address[11:10] = 2'b11)
+      CSR_VL: begin
+        csr_rdata_int = csr_vl_i;
+        illegal_csr   = ~RV32VX;
+      end
+      CSR_VTYPE: begin
+        csr_rdata_int = csr_vtype_i;
+        illegal_csr   = ~RV32VX;
+      end
+      CSR_VLENB: begin
+        csr_rdata_int = 32'(VLEN / 8);
+        illegal_csr   = ~RV32VX;
+      end
+
       CSR_VRFADDR: begin
         if (RV32VX) begin
           csr_rdata_int = vrfaddr_q;

@@ -113,6 +113,10 @@ module cve2_decoder #(
   output logic [31:0]           imm_vcfg_o,            // immediate for vector configuration
   output logic                  vl_max_o,              // set vl to VLMAX
   output logic                  vl_keep_o,             // keep current value of vl
+  // vsub and the shifts compute vs2 op vs1/rs1/imm: their ALU operands are swapped
+  output logic                  vswap_ops_o,
+  // legal only with SEW = 32 (vector shifts: the shifter is not fracturable)
+  output logic                  vsew32_only_o,
   // LSU
   output logic                  unit_stride_o,         // 1 - unit strided, 0 - constant strided
   output logic [2:0]            vmem_ops_eew_o,         // vector memory operation width
@@ -289,6 +293,7 @@ module cve2_decoder #(
     is_slide_up_o         = 1'b0;
     vmacc_vx_o            = 1'b0;
     dotp_o                = '0;
+    vsew32_only_o         = 1'b0;
     vx_instr_o            = 1'b0;
     opcode                = opcode_e'(instr[6:0]);
 
@@ -804,8 +809,8 @@ module cve2_decoder #(
               end else if (instr_rs1 == '0 && instr_rd == '0) begin
                 vl_keep_o = 1'b1;
               end
-              if (instr[31]!= 0 && instr[31:30]!=2'b11 && instr_alu[31:25]==7'b1000000) begin
-                // Illegal instr
+              if (instr[31:30]==2'b10 && instr[31:25]!=7'b1000000) begin
+                // vsetvl: reserved encoding (vtype comes from rs2)
                 illegal_insn = 1'b1;
               end
               // TODO: is it not missing an illegal_insn case?
@@ -838,6 +843,30 @@ module cve2_decoder #(
               {6'b00_0010, 3'b100}: begin    // vsub.vx
                 vrf_we_o = 1'b1;
                 vrf_sel_operation_o = 4'b1010;
+              end
+              {6'b00_0011, 3'b100},          // vrsub.vx
+              {6'b00_0011, 3'b011}: begin    // vrsub.vi
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+              end
+              // Shifts, SEW = 32 only
+              {6'b10_0101, 3'b000},          // vsll.vv
+              {6'b10_1000, 3'b000},          // vsrl.vv
+              {6'b10_1001, 3'b000}: begin    // vsra.vv
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1011;
+                vrf_mult_ops_o = 1'b1;
+                vsew32_only_o = 1'b1;
+              end
+              {6'b10_0101, 3'b100},          // vsll.vx
+              {6'b10_0101, 3'b011},          // vsll.vi
+              {6'b10_1000, 3'b100},          // vsrl.vx
+              {6'b10_1000, 3'b011},          // vsrl.vi
+              {6'b10_1001, 3'b100},          // vsra.vx
+              {6'b10_1001, 3'b011}: begin    // vsra.vi
+                vrf_we_o = 1'b1;
+                vrf_sel_operation_o = 4'b1010;
+                vsew32_only_o = 1'b1;
               end
               {6'b10_0101, 3'b010}: begin    // vmul.vv
                 vrf_we_o = 1'b1;
@@ -1583,6 +1612,7 @@ module cve2_decoder #(
 
     imm_a_mux_sel_o    = IMM_A_ZERO;
     imm_b_mux_sel_o    = IMM_B_I;
+    vswap_ops_o        = 1'b0;
 
     opcode_alu         = opcode_e'(instr_alu[6:0]);
 
@@ -2151,17 +2181,53 @@ module cve2_decoder #(
                 alu_op_a_mux_sel_o = OP_A_IMM;
                 //alu_op_b_mux_sel_o = OP_B_VREG;
                 alu_operator_o = ALU_ADD;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
-              {6'b00_0010, 3'b000}: begin    // vsub.vv
+              {6'b00_0010, 3'b000}: begin    // vsub.vv: vs2 - vs1
                 //alu_op_a_mux_sel_o = OP_A_VREG;
                 //alu_op_b_mux_sel_o = OP_B_VREG;
                 alu_operator_o = ALU_SUB;
+                vswap_ops_o    = 1'b1;
               end
-              {6'b00_0010, 3'b100}: begin    // vsub.vx
+              {6'b00_0010, 3'b100}: begin    // vsub.vx: vs2 - rs1
                 alu_op_a_mux_sel_o = OP_A_REG_A;
                 //alu_op_b_mux_sel_o = OP_B_VREG;
                 alu_operator_o = ALU_SUB;
+                vswap_ops_o    = 1'b1;
+              end
+              {6'b00_0011, 3'b100}: begin    // vrsub.vx: rs1 - vs2
+                alu_op_a_mux_sel_o = OP_A_REG_A;
+                alu_operator_o = ALU_SUB;
+              end
+              {6'b00_0011, 3'b011}: begin    // vrsub.vi: simm5 - vs2
+                alu_op_a_mux_sel_o = OP_A_IMM;
+                imm_a_mux_sel_o    = IMM_A_V;
+                alu_operator_o = ALU_SUB;
+              end
+              // SHIFTS (SEW = 32): vs2 shifted by vs1/rs1/uimm5[4:0]
+              {6'b10_0101, 3'b000},          // vsll.vv
+              {6'b10_1000, 3'b000},          // vsrl.vv
+              {6'b10_1001, 3'b000}: begin    // vsra.vv
+                alu_operator_o = (instr_alu[31:26] == 6'b10_0101) ? ALU_SLL :
+                                 (instr_alu[31:26] == 6'b10_1000) ? ALU_SRL : ALU_SRA;
+                vswap_ops_o    = 1'b1;
+              end
+              {6'b10_0101, 3'b100},          // vsll.vx
+              {6'b10_1000, 3'b100},          // vsrl.vx
+              {6'b10_1001, 3'b100}: begin    // vsra.vx
+                alu_op_a_mux_sel_o = OP_A_REG_A;
+                alu_operator_o = (instr_alu[31:26] == 6'b10_0101) ? ALU_SLL :
+                                 (instr_alu[31:26] == 6'b10_1000) ? ALU_SRL : ALU_SRA;
+                vswap_ops_o    = 1'b1;
+              end
+              {6'b10_0101, 3'b011},          // vsll.vi
+              {6'b10_1000, 3'b011},          // vsrl.vi
+              {6'b10_1001, 3'b011}: begin    // vsra.vi
+                alu_op_a_mux_sel_o = OP_A_IMM;
+                imm_a_mux_sel_o    = IMM_A_Z;  // uimm5
+                alu_operator_o = (instr_alu[31:26] == 6'b10_0101) ? ALU_SLL :
+                                 (instr_alu[31:26] == 6'b10_1000) ? ALU_SRL : ALU_SRA;
+                vswap_ops_o    = 1'b1;
               end
               // LOGICAL
               {6'b00_1001, 3'b000}: begin    // vand.vv
@@ -2178,7 +2244,7 @@ module cve2_decoder #(
                 alu_op_a_mux_sel_o = OP_A_IMM;
                 //alu_op_b_mux_sel_o = OP_B_VREG;
                 alu_operator_o     = ALU_AND;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               {6'b00_1010, 3'b000}: begin    // vor.vv
                 //alu_op_a_mux_sel_o = OP_A_VREG;
@@ -2194,7 +2260,7 @@ module cve2_decoder #(
                 alu_op_a_mux_sel_o = OP_A_IMM;
                 //alu_op_b_mux_sel_o = OP_B_VREG;
                 alu_operator_o     = ALU_OR;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               {6'b00_1011, 3'b000}: begin    // vxor.vv
                 //alu_op_a_mux_sel_o = OP_A_VREG;
@@ -2210,7 +2276,7 @@ module cve2_decoder #(
                 alu_op_a_mux_sel_o = OP_A_IMM;
                 //alu_op_b_mux_sel_o = OP_B_VREG;
                 alu_operator_o     = ALU_XOR;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               // Comparison
               {6'b01_1000, 3'b000}: begin // vmseq.vv
@@ -2223,7 +2289,7 @@ module cve2_decoder #(
               {6'b01_1000, 3'b011}: begin // vmseq.vi
                 alu_operator_o = ALU_EQ;
                 alu_op_a_mux_sel_o = OP_A_IMM;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               {6'b01_1001, 3'b000}: begin // vmsne.vv
                 alu_operator_o = ALU_NE;
@@ -2235,7 +2301,7 @@ module cve2_decoder #(
               {6'b01_1001, 3'b011}: begin // vmsne.vi
                 alu_operator_o = ALU_NE;
                 alu_op_a_mux_sel_o = OP_A_IMM;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               {6'b01_1011, 3'b000}: begin // vmslt.vv
                 alu_operator_o = ALU_GT;
@@ -2262,7 +2328,7 @@ module cve2_decoder #(
               {6'b01_1101, 3'b011}: begin // vmsle.vi
                 alu_operator_o = ALU_GE;
                 alu_op_a_mux_sel_o = OP_A_IMM;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               {6'b01_1100, 3'b000}: begin // vmsleu.vv
                 alu_operator_o = ALU_GEU;
@@ -2274,7 +2340,7 @@ module cve2_decoder #(
               {6'b01_1100, 3'b011}: begin // vmsleu.vi
                 alu_operator_o = ALU_GEU;
                 alu_op_a_mux_sel_o = OP_A_IMM;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               {6'b01_1111, 3'b100}: begin // vmsgt.vx
                 alu_operator_o = ALU_SLT;
@@ -2283,7 +2349,7 @@ module cve2_decoder #(
               {6'b01_1111, 3'b011}: begin // vmsgt.vi
                 alu_operator_o = ALU_SLT;
                 alu_op_a_mux_sel_o = OP_A_IMM;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               {6'b01_1110, 3'b100}: begin // vmsgtu.vx
                 alu_operator_o = ALU_SLTU;
@@ -2292,7 +2358,7 @@ module cve2_decoder #(
               {6'b01_1110, 3'b011}: begin // vmsgtu.vi
                 alu_operator_o     = ALU_SLTU;
                 alu_op_a_mux_sel_o = OP_A_IMM;
-                imm_a_mux_sel_o    = IMM_A_Z;
+                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
               end
               // MAX
               {6'b00_0100, 3'b000}: begin    // vminu.vv
@@ -2484,14 +2550,16 @@ module cve2_decoder #(
             {6'b00_0000, 3'b011}: begin    // xvadd.vi
               alu_op_a_mux_sel_o = OP_A_IMM;
               alu_operator_o = ALU_ADD;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
-            {6'b00_0010, 3'b000}: begin    // xvsub.vv
+            {6'b00_0010, 3'b000}: begin    // xvsub.vv: vs2 - vs1
               alu_operator_o = ALU_SUB;
+              vswap_ops_o    = 1'b1;
             end
-            {6'b00_0010, 3'b100}: begin    // xvsub.vx
+            {6'b00_0010, 3'b100}: begin    // xvsub.vx: vs2 - rs1
               alu_op_a_mux_sel_o = OP_A_REG_A;
               alu_operator_o = ALU_SUB;
+              vswap_ops_o    = 1'b1;
             end
             // LOGICAL
             {6'b00_1001, 3'b000}: begin    // xvand.vv
@@ -2505,7 +2573,7 @@ module cve2_decoder #(
             {6'b00_1001, 3'b011}: begin    // xvand.vi
               alu_op_a_mux_sel_o = OP_A_IMM;
               alu_operator_o     = ALU_AND;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             {6'b00_1010, 3'b000}: begin    // xvor.vv
               alu_operator_o     = ALU_OR;
@@ -2517,7 +2585,7 @@ module cve2_decoder #(
             {6'b00_1010, 3'b011}: begin    // xvor.vi
               alu_op_a_mux_sel_o = OP_A_IMM;
               alu_operator_o     = ALU_OR;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             {6'b00_1011, 3'b000}: begin    // xvxor.vv
               alu_operator_o     = ALU_XOR;
@@ -2529,7 +2597,7 @@ module cve2_decoder #(
             {6'b00_1011, 3'b011}: begin    // xvxor.vi
               alu_op_a_mux_sel_o = OP_A_IMM;
               alu_operator_o     = ALU_XOR;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             // Comparison
             {6'b01_1000, 3'b000}: begin // xvmseq.vv
@@ -2542,7 +2610,7 @@ module cve2_decoder #(
             {6'b01_1000, 3'b011}: begin // xvmseq.vi
               alu_operator_o = ALU_EQ;
               alu_op_a_mux_sel_o = OP_A_IMM;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             {6'b01_1001, 3'b000}: begin // xvmsne.vv
               alu_operator_o = ALU_NE;
@@ -2554,7 +2622,7 @@ module cve2_decoder #(
             {6'b01_1001, 3'b011}: begin // xvmsne.vi
               alu_operator_o = ALU_NE;
               alu_op_a_mux_sel_o = OP_A_IMM;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             {6'b01_1011, 3'b000}: begin // xvmslt.vv
               alu_operator_o = ALU_GT;
@@ -2581,7 +2649,7 @@ module cve2_decoder #(
             {6'b01_1101, 3'b011}: begin // xvmsle.vi
               alu_operator_o = ALU_GE;
               alu_op_a_mux_sel_o = OP_A_IMM;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             {6'b01_1100, 3'b000}: begin // xvmsleu.vv
               alu_operator_o = ALU_GEU;
@@ -2593,7 +2661,7 @@ module cve2_decoder #(
             {6'b01_1100, 3'b011}: begin // xvmsleu.vi
               alu_operator_o = ALU_GEU;
               alu_op_a_mux_sel_o = OP_A_IMM;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             {6'b01_1111, 3'b100}: begin // xvmsgt.vx
               alu_operator_o = ALU_SLT;
@@ -2602,7 +2670,7 @@ module cve2_decoder #(
             {6'b01_1111, 3'b011}: begin // xvmsgt.vi
               alu_operator_o = ALU_SLT;
               alu_op_a_mux_sel_o = OP_A_IMM;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             {6'b01_1110, 3'b100}: begin // xvmsgtu.vx
               alu_operator_o = ALU_SLTU;
@@ -2611,7 +2679,7 @@ module cve2_decoder #(
             {6'b01_1110, 3'b011}: begin // xvmsgtu.vi
               alu_operator_o     = ALU_SLTU;
               alu_op_a_mux_sel_o = OP_A_IMM;
-              imm_a_mux_sel_o    = IMM_A_Z;
+              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
             end
             // MAX
             {6'b00_0100, 3'b000}: begin    // xvminu.vv

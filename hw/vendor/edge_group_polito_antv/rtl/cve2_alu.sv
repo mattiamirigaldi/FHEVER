@@ -376,7 +376,9 @@ module cve2_alu #(
     if (bfp_op) begin
       shift_amt[4:0] = bfp_off;  // length field of bfp control word
     end else begin
-      shift_amt[4:0] = instr_first_cycle_i ?
+      // vector shifts (one element per cycle, past the instruction's first cycle) are plain
+      // single-cycle shifts: the complement is only for the multi-cycle rotates/funnel shifts
+      shift_amt[4:0] = (instr_first_cycle_i || (RV32VX && vec_instr_i)) ?
           (operand_b_i[5] && shift_funnel ? shift_amt_compl[4:0] : operand_b_i[4:0]) :
           (operand_b_i[5] && shift_funnel ? operand_b_i[4:0] : shift_amt_compl[4:0]);
     end
