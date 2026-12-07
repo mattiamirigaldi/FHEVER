@@ -136,8 +136,10 @@ static void report_ntt_memory(size_t n)
     bench_report_mem("rvv_ntt_ct", n, w, 0, 0);                  /* roots                  */
     bench_report_mem("rvv_ntt_kl", n, 2 * w, w,               /* roots + Shoup, tmp     */
                      (uint32_t)rvv_ntt_kl_static_bytes());    /* twiddle patterns       */
-    bench_report_mem("rvv_ntt_kl_reuse", n, 2 * w, w, 0);        /* roots + Shoup, tmp     */
-    bench_report_mem("rvv_ntt_kl_lazy", n, 2 * w, w, 0);         /* roots + Shoup, tmp     */
+    bench_report_mem("rvv_ntt_kl_reuse", n, 2 * w, w,         /* roots + Shoup, tmp     */
+                     (uint32_t)rvv_ntt_pattern_static_bytes()); /* twiddle patterns     */
+    bench_report_mem("rvv_ntt_kl_lazy", n, 2 * w, w,          /* roots + Shoup, tmp     */
+                     (uint32_t)rvv_ntt_pattern_static_bytes()); /* twiddle patterns     */
 }
 
 /* NTT variants (kernels/ntt/) against the library's fast scalar NTT, on the

@@ -46,6 +46,16 @@ void rvv_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mo
 /* dst = src, n words (ntt_common.c). */
 void rvv_ntt_copy(ZZ *dst, const ZZ *src, size_t n);
 
+/* Periodic twiddle vectors of a stage with m < len (kl_reuse, kl_lazy):
+   (*w_pat)[k] = w[k mod m], (*ws_pat)[k] = ws[k mod m], k < len, in static
+   buffers of ntt_common.c. Built with vector loads and stores only, no
+   vid/vrgather. m and len are powers of two, len <= RVV_MAX_VLMAX. */
+void rvv_ntt_periodic_twiddles(const ZZ *w, const ZZ *ws, size_t m, size_t len, const ZZ **w_pat,
+                               const ZZ **ws_pat);
+
+/* Bytes of static memory used by rvv_ntt_periodic_twiddles(). */
+size_t rvv_ntt_pattern_static_bytes(void);
+
 /* ---------------------------------------------------------------------------
  * Variants. Arguments of the KL variants:
  *   ntt_roots  roots from ntt_roots_initialize()
@@ -63,9 +73,9 @@ void rvv_ntt_kl_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shou
 /* Bytes of static memory (the two pattern buffers) used by rvv_ntt_kl_inpl(). */
 size_t rvv_ntt_kl_static_bytes(void);
 
-/* ntt_kl_reuse.c: each twiddle vector is loaded (or, for m < VLMAX, built
-   with vid/vand/vrgather) once and kept in registers for every strip that
-   uses it, so a butterfly moves ~4 words instead of 6. No static buffers. */
+/* ntt_kl_reuse.c: each twiddle vector is loaded once (for m < VLMAX, from
+   the periodic pattern of rvv_ntt_periodic_twiddles()) and kept in registers
+   for every strip that uses it, so a butterfly moves ~4 words instead of 6. */
 void rvv_ntt_kl_reuse_inpl(const Parms *parms, const ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *vec,
                            ZZ *tmp);
 

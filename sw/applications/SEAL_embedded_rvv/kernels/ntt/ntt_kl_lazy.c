@@ -53,25 +53,21 @@
 static void stage_periodic(const ZZ *x, ZZ *y, size_t half, size_t vl, size_t m, const ZZ *w,
                            const ZZ *ws, uint32_t q)
 {
-    const ZZ *u      = x;
-    const ZZ *v      = x + half;
-    size_t cnt       = half / vl;
-    const size_t us  = vl * sizeof(ZZ);
-    const size_t ys  = 2 * vl * sizeof(ZZ);
-    const size_t mm1 = m - 1;
+    const ZZ *u     = x;
+    const ZZ *v     = x + half;
+    size_t cnt      = half / vl;
+    const size_t us = vl * sizeof(ZZ);
+    const size_t ys = 2 * vl * sizeof(ZZ);
+    const ZZ *wp, *wsp;
+    rvv_ntt_periodic_twiddles(w, ws, m, vl, &wp, &wsp); /* W[k] = roots[m + k mod m] */
     __asm__ volatile(
-        "vsetvli   t0, %[m], " RVV_E32 "\n"   /* vl = m                       */
-        "vle32.v   v8,  (%[w])\n"             /* roots[m .. 2m-1]             */
-        "vle32.v   v12, (%[ws])\n"            /* Shoup quotients              */
         "vsetvli   t0, %[vl], " RVV_E32 "\n"  /* vl = full strip              */
-        "vid.v     v16\n"
-        "vand.vx   v16, v16, %[mm1]\n"        /* k mod m                      */
-        "vrgather.vv v28, v8, v16\n"          /* W[k]  = roots[m + k mod m]   */
-        "vrgather.vv v0,  v12, v16\n"         /* W'[k]                        */
+        "vle32.v   v28, (%[wp])\n"            /* W                            */
+        "vle32.v   v0,  (%[wsp])\n"           /* W' (Shoup quotients)         */
         KL_LAZY_STRIPS
         : [u] "+r"(u), [v] "+r"(v), [y] "+r"(y), [cnt] "+r"(cnt)
-        : [m] "r"(m), [vl] "r"(vl), [w] "r"(w), [ws] "r"(ws), [mm1] "r"(mm1), [q] "r"(q),
-          [q2] "r"(2 * q), [us] "r"(us), [ys] "r"(ys), [st] "r"(2 * sizeof(ZZ))
+        : [vl] "r"(vl), [wp] "r"(wp), [wsp] "r"(wsp), [q] "r"(q), [q2] "r"(2 * q), [us] "r"(us),
+          [ys] "r"(ys), [st] "r"(2 * sizeof(ZZ))
         : "t0", "t1", RVV_CLOBBER_ALL, "memory");
 }
 
