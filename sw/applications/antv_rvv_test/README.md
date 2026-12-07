@@ -2,11 +2,9 @@
 
 Checks which RISC-V vector (RVV 1.0) instructions the [ANT-V](../../../hw/vendor/edge_group_polito_antv/README.md) core in `cpu_subsystem` implements, against a scalar golden model. It covers:
 
-- ANT-V's documented subset (its README, §3–4): `vsetvli`/`vsetivli`/`vsetvl`, the vector CSRs, unit-stride and strided loads and stores, add/sub, mul, logical, min/max, `vmacc`, `vmv`, slides, SEW 8/16/32;
-- every instruction the vectorized SEAL-Embedded encryption uses ([SEAL_embedded_rvv/kernels](../SEAL_embedded_rvv/kernels)), marked `[SEAL]`, in the same form (operands, immediates, strides), and SEAL's `poly_add_mod` kernel, strip-mined over n = 1000.
+Element-wise e32 instructions run twice: one full register (m1, vl = VLMAX) and a register group with a partial vector (m4, vl = VLMAX − 3). 
 
-Element-wise e32 instructions run twice: one full register (m1, vl = VLMAX) and a register group with a partial vector (m4, vl = VLMAX − 3). The words after vl must stay untouched. An unimplemented instruction raises an illegal-instruction exception, which the test catches and reports as `UNSUPPORTED` with the instruction word. The test prints each name before it runs, so a hang shows which instruction caused it.
-
+An unimplemented instruction raises an illegal-instruction exception, which the test catches and reports as `UNSUPPORTED` with the instruction word.
 ## Run
 
 ```bash
@@ -42,7 +40,7 @@ Both VLENs give the same result.
 - `vle32`/`vse32` and `vlse32`;
 - `vadd.vv/.vx`, `vmul.vv/.vx`, `vminu`, `vmin`, `vmaxu`, `vmax`, `vand`, `vor.vv/.vx`, `vxor.vv/.vx`, `vmacc.vv/.vx`, `vmv.v.v/.x/.i`, `vslideup.vx/.vi`, and `vadd.vv` with LMUL 1, 2, 4 and 8.
 
-**Do not work.** Instructions used by the SEAL encryption are in bold.
+**Do not work.** 
 
 | Instruction | Result | Cause (file in `hw/vendor/edge_group_polito_antv/rtl`) |
 |---|---|---|

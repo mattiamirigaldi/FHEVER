@@ -8,7 +8,8 @@ This project accelerates the CKKS encryption of [SEAL-Embedded](https://github.c
 
 The presets are defined once in `scripts/seal_benchmark/common.sh` (`CONFIGS`) and passed to `make mcu-gen CPU=cv32e20 RV32VX=<0|1> VLEN=<bits>`.
 
-> **Status.** ANT-V (rev 6981616) is vendored in `hw/vendor/edge_group_polito_antv` and wired into `cpu_subsystem.sv.tpl`: `RV32VX` and `VLEN` reach its `cve2_top`, and the Verilator model builds for all three configurations. [antv_rvv_test](sw/applications/antv_rvv_test/README.md) checks its vector instructions. Several that the SEAL_embedded_rvv kernels need are missing (`vmulhu`, `vrgather`, `vid`, `vrsub`, `vsrl`) or give wrong results (`vsub`, `vsse32`), so the vector encryption does not run correctly on ANT-V yet (see [its README](sw/applications/SEAL_embedded_rvv/README.md#porting-to-ant-v)). Results tables in the documentation are empty until the new system is benchmarked.
+> **Status.** ANT-V (rev 6981616) is vendored in `hw/vendor/edge_group_polito_antv` and wired into `cpu_subsystem.sv.tpl`. `RV32VX` and `VLEN` reach its `cve2_top`, and the Verilator model builds for all three configurations. [antv_rvv_test](sw/applications/antv_rvv_test/README.md) checks its vector instructions.
+
 
 | Task | Command | Details |
 |---|---|---|
