@@ -42,7 +42,18 @@ LINKER   ?= on_chip
 
 # Target options are 'sim' (default) and 'pynq-z2' and 'nexys-a7-100t'
 TARGET   	?= sim
+# ANT-V double VRF interface: with DOUBLE_IF=1 the DOUBLE_W_IF define is passed
+# to FuseSoC and vector instructions also access the VRF through the instruction
+# port. Pass the same value to mcu-gen and to the simulation/synthesis targets:
+# it also selects configs/seal_embedded_double_if.hjson (NtoM bus, VRF in two
+# interleaved banks), without which the two ports cannot work in parallel.
+DOUBLE_IF ?= 0
+ifeq ($(DOUBLE_IF),1)
+X_HEEP_CFG  ?= configs/seal_embedded_double_if.hjson
+override FUSESOC_PARAM += --DOUBLE_W_IF
+else
 X_HEEP_CFG  ?= configs/seal_embedded.hjson
+endif
 PADS_CFG ?= configs/pad_cfg.hjson
 VLEN 			?= 2048
 RV32VX    ?= 1 #default to 1 for now
@@ -121,7 +132,8 @@ environment.yml: python-requirements.txt
 ## @param BUS=[onetoM(default),NtoM]
 ## @param MEMORY_BANKS=[2(default)to(16-MEMORY_BANKS_IL)]
 ## @param MEMORY_BANKS_IL=[0(default),2,4,8]
-## @param X_HEEP_CFG=[configs/general.hjson(default),<path-to-config-file> ]
+## @param X_HEEP_CFG=[configs/seal_embedded.hjson(default),<path-to-config-file> ]
+## @param DOUBLE_IF=[0(default),1] ANT-V double VRF interface (also for the sim/synthesis targets)
 ## @param MCU_CFG_PERIPHERALS=[mcu_cfg.hjson(default),<path-to-config-file>]
 mcu-gen:
 	$(PYTHON) util/mcu_gen.py --cached_path $(XHEEP_CACHE) --config $(X_HEEP_CFG) --python_x_heep_cfg $(PYTHON_X_HEEP_CFG) --pads_cfg $(PADS_CFG) --cpu $(CPU) --VLEN $(VLEN)  --RV32VX $(RV32VX) --bus $(BUS) --memorybanks $(MEMORY_BANKS) --memorybanks_il $(MEMORY_BANKS_IL) --external_domains $(EXTERNAL_DOMAINS)

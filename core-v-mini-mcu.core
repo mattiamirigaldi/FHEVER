@@ -238,6 +238,19 @@ parameters:
     paramtype: vlogdefine
     description: |
       Remove the FIFO between the BUS and the peripherals subsystems
+  DOUBLE_W_IF:
+    datatype: bool
+    paramtype: vlogdefine
+    description: |
+      ANT-V (cv32e20, RV32VX = 1): double VRF interface, vector instructions
+      also read and write the VRF through the instruction port. Pays off with
+      an NtoM bus and the VRF in interleaved banks
+      (configs/seal_embedded_double_if.hjson). Set with make ... DOUBLE_IF=1.
+  NO_DOTP:
+    datatype: bool
+    paramtype: vlogdefine
+    description: |
+      ANT-V: remove the dot-product instructions (RV32VXDotp = 0).
   SYNTHESIS:
     datatype: bool
     paramtype: vlogdefine
@@ -341,6 +354,8 @@ targets:
     - USE_EXTERNAL_DEVICE_EXAMPLE
     - USE_UPF
     - REMOVE_OBI_FIFO
+    - DOUBLE_W_IF
+    - NO_DOTP
     tools:
       modelsim:
         vlog_options:
@@ -410,6 +425,8 @@ targets:
     - USE_EXTERNAL_DEVICE_EXAMPLE
     - USE_UPF
     - REMOVE_OBI_FIFO
+    - DOUBLE_W_IF
+    - NO_DOTP
     - SIM_SYSTEMC=true
     tools:
       verilator:
@@ -440,6 +457,8 @@ targets:
     - X_EXT
     - SYNTHESIS=true
     - REMOVE_OBI_FIFO
+    - DOUBLE_W_IF
+    - NO_DOTP
     - FPGA_SYNTHESIS=true
     - FPGA_NEXYS=true
     tools:
@@ -462,6 +481,8 @@ targets:
     - X_EXT
     - SYNTHESIS=true
     - REMOVE_OBI_FIFO
+    - DOUBLE_W_IF
+    - NO_DOTP
     - FPGA_SYNTHESIS=true
     tools:
       vivado:
@@ -483,6 +504,8 @@ targets:
     - X_EXT
     - SYNTHESIS=true
     - REMOVE_OBI_FIFO
+    - DOUBLE_W_IF
+    - NO_DOTP
     - FPGA_SYNTHESIS=true
     - FPGA_ZCU104=true
     tools:
@@ -503,6 +526,8 @@ targets:
     - FPU
     - SYNTHESIS=true
     - REMOVE_OBI_FIFO
+    - DOUBLE_W_IF
+    - NO_DOTP
     filesets_append:
     - ip-asic-tsmc65
     # NOTE: edalize's design_compiler backend does not forward vlogparams,
@@ -528,6 +553,8 @@ targets:
       - SYNTHESIS=true
       - VERILATOR=true
       - REMOVE_OBI_FIFO
+      - DOUBLE_W_IF
+      - NO_DOTP
     filesets_append:
       - use_sky130? (rtl-sky130)
       - lib-sky130

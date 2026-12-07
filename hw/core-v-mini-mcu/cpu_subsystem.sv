@@ -53,9 +53,13 @@ module cpu_subsystem
 
   assign fetch_enable = 1'b1;
 
-  assign core_instr_req_o.wdata = '0;
-  assign core_instr_req_o.we    = '0;
-  assign core_instr_req_o.be    = 4'b1111;
+  // The instruction port is read-only, except with ANT-V's double VRF
+  // interface (DOUBLE_W_IF), which also reads and writes the VRF through it.
+  if (CPU_TYPE != cv32e20) begin : gen_instr_port_read_only
+    assign core_instr_req_o.wdata = '0;
+    assign core_instr_req_o.we    = '0;
+    assign core_instr_req_o.be    = 4'b1111;
+  end
 
   if (CPU_TYPE == cv32e20) begin : gen_cv32e20
 
@@ -64,6 +68,27 @@ module cpu_subsystem
     // (VLEN bits each) live in SRAM from VRF_START_ADDR_FULL (the linker's vrf
     // section) and are accessed through the data port. Set with
     // make mcu-gen RV32VX=<0|1> VLEN=<bits>.
+    //
+    // With the DOUBLE_W_IF define (make ... DOUBLE_IF=1) vector instructions
+    // also use the instruction port: the data port accesses the even words of
+    // each vector register, the instruction port the odd ones, so the
+    // instruction port gets write signals. The two ports only work in
+    // parallel with an NtoM bus and the VRF in two (or more) interleaved banks,
+    // as in configs/seal_embedded_double_if.hjson; otherwise the result is the
+    // same, just slower.
+`ifndef DOUBLE_W_IF
+    assign core_instr_req_o.wdata = '0;
+    assign core_instr_req_o.we    = '0;
+    assign core_instr_req_o.be    = 4'b1111;
+`else
+`ifndef SYNTHESIS
+    if (core_v_mini_mcu_pkg::BusType != core_v_mini_mcu_pkg::NtoM) begin : gen_double_if_bus_check
+      $warning(
+          "ANT-V DOUBLE_W_IF with a onetoM bus: the instruction and data ports share the bus, no speedup");
+    end
+`endif
+`endif
+
     cve2_top #(
         .RV32M(cve2_pkg::RV32MSingleCycle),
         .RV32VX(core_v_mini_mcu_pkg::RV32VX),
@@ -87,6 +112,12 @@ module cpu_subsystem
         .instr_gnt_i   (core_instr_resp_i.gnt),
         .instr_rvalid_i(core_instr_resp_i.rvalid),
         .instr_err_i   (1'b0),
+`ifdef DOUBLE_W_IF
+        .instr_wdata_o          (core_instr_req_o.wdata),
+        .instr_be_o             (core_instr_req_o.be),
+        .instr_we_o             (core_instr_req_o.we),
+        .cluster_instr_req_sel_o(),
+`endif
 
         .data_addr_o  (core_data_req_o.addr),
         .data_wdata_o (core_data_req_o.wdata),
