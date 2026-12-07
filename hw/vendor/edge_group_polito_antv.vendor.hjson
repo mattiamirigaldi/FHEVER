@@ -11,9 +11,12 @@
   name: "edge_group_polito_antv",
   target_dir: "edge_group_polito_antv",
 
+  // Branch fg/dev-double-if: adds the double VRF interface (DOUBLE_W_IF:
+  // the instruction port also reads/writes the odd words of the VRF) and the
+  // dot-product instructions (NO_DOTP disables them).
   upstream: {
     url: "https://github.com/edge-group-polito/ANT-V.git",
-    rev: "69816169b33b14fe422d8e2090b6b19672910685",
+    rev: "374799438f6b36723c716e0da676fca9ea822346",
   },
 
   patch_dir: "patches/edge_group_polito_antv",

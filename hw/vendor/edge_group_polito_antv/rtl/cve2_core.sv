@@ -23,9 +23,12 @@ module cve2_core import cve2_pkg::*; #(
   parameter rv32m_e      RV32M             = RV32MFast,
   parameter rv32b_e      RV32B             = RV32BNone,
   parameter bit          RV32VX            = 1'b0,
+  parameter bit          RV32VXDotp        = 1'b1, // dot-product instructions, only with RV32VX
   parameter int unsigned VLEN              = 128,
   parameter int unsigned VRF_START_ADDR    = 32'h00010000,
   parameter bit          DbgTriggerEn      = 1'b0,
+  parameter bit          DoubleIf          = 1'b0,
+  parameter bit          VRFDynamic        = 1'b0, // 1 - the VRF base address is dynamic and can be changed at runtime writing the corresponding CSR
   parameter int unsigned DbgHwBreakNum     = 1,
   parameter bit          XInterface        = 1'b0
 ) (
@@ -45,7 +48,13 @@ module cve2_core import cve2_pkg::*; #(
   output logic [31:0]                  instr_addr_o,
   input  logic [31:0]                  instr_rdata_i,
   input  logic                         instr_err_i,
-
+  // Specific to the ANT-V core, if RV32VX is implemented can be used as part of the instruction interface (TODO: modify the interface)
+  `ifdef DOUBLE_W_IF
+  output logic                         vrf_we_o,
+  output logic [31:0]                  vrf_wdata_o,
+  output logic [3:0]                   vrf_be_o,
+  output logic                         cluster_instr_req_sel_o,
+  `endif
   // Data memory interface
   output logic                         data_req_o,
   input  logic                         data_gnt_i,
@@ -174,6 +183,7 @@ module cve2_core import cve2_pkg::*; #(
   logic        ctrl_busy;
   logic        if_busy;
   logic        lsu_busy;
+  logic        vrf_fetch_hold; // double if: a vector op using the instr if is in ID, no new fetch
 
   // Register File
   logic [4:0]  rf_raddr_a;
@@ -222,16 +232,18 @@ module cve2_core import cve2_pkg::*; #(
   logic [31:0] vrf_rdata_c; // Third read port of vector register file
   logic [3:0] vrf_sel_operation; // Number of operands needed for current vector operation
   logic vrf_memory_op; // Signal indicating that the vector operation is a memory operation
+  logic vrf_if_ex_stall;
   logic vrf_mult_ops; // Signal indicating that the VRF memory accesses will be interleaved
+  logic vrf_multicycle_op; // Signal indicating that the vector operation takes multiple cycles
   logic vector_done; // Signal indicating that the vector operation is done
   vsew_e vrf_vsew;
   vlmul_e vrf_vlmul;
   // vrf if <--> agu signals
   logic agu_load;
-  logic agu_get_rs1;
-  logic agu_get_rs2;
-  logic agu_get_rd;
-  logic agu_incr;
+  logic [1:0] agu_get_rs1;
+  logic [1:0] agu_get_rs2;
+  logic [1:0] agu_get_rd;
+  logic [2:0] agu_incr;
   logic [31:0] agu_slide_addr;
   logic [31:0] agu_vrf_mem_addr;
   // VRF if <--> LSU if
@@ -297,10 +309,35 @@ module cve2_core import cve2_pkg::*; #(
   logic illegal_vec_csr_insn;
   // EEW/EMUL
   logic [2:0] vmem_ops_eew;
-
+  
   // Scalar CSRs <--> AGU (vec signals)
   logic [31:0] csr_vrf_addr_start; // Starting address for vector register file accesses (used by AGU for address generation)
-  
+
+  // If <--> mem swithc Vec
+  logic if_instr_req;
+  logic [31:0] if_instr_addr;
+  logic if_instr_gnt;
+  logic if_instr_rvalid;
+  logic [31:0] if_instr_rdata;
+  logic if_instr_err;
+
+  // Muxing of the isntr interface
+  logic vrf_instr_data_req;
+  logic vrf_instr_data_gnt;
+  logic vrf_instr_data_rvalid;
+  logic vrf_instr_data_we;
+  logic vrf_instr_data_err;
+  logic [3:0] vrf_instr_data_be;
+  logic [31:0] vrf_instr_data_wdata;
+  logic [31:0] vrf_instr_data_rdata;
+  logic [31:0] vrf_instr_data_addr; // TODO: generate it
+
+  logic use_double_if;
+  logic vrf_stream; // streaming vector load/store: LSU on the data if, VRF on the instr if
+  logic vmacc_vx; // vmacc.vx instruction decoded (special case with double if)
+  cve2_pkg::dotp_ctrl_t dotp_id;  // dot-product controls from the decoder
+  cve2_pkg::dotp_ctrl_t dotp_q;   // sampled at the start of the vector op
+  cve2_pkg::dotp_ctrl_t dotp_ex;  // to the EX block
 
   // CSR control
   logic        csr_access;
@@ -407,12 +444,12 @@ module cve2_core import cve2_pkg::*; #(
     .req_i      (instr_req_gated),  // instruction request control
 
     // instruction cache interface
-    .instr_req_o    (instr_req_o),
-    .instr_addr_o   (instr_addr_o),
-    .instr_gnt_i    (instr_gnt_i),
-    .instr_rvalid_i (instr_rvalid_i),
-    .instr_rdata_i  (instr_rdata_i),
-    .instr_err_i    (instr_err_i),
+    .instr_req_o    (if_instr_req),
+    .instr_addr_o   (if_instr_addr),
+    .instr_gnt_i    (if_instr_gnt),
+    .instr_rvalid_i (if_instr_rvalid),
+    .instr_rdata_i  (if_instr_rdata),
+    .instr_err_i    (if_instr_err),
 
     // outputs to ID stage
     .instr_valid_id_o        (instr_valid_id),
@@ -460,7 +497,9 @@ module cve2_core import cve2_pkg::*; #(
   assign perf_iside_wait = id_in_ready & ~instr_valid_id;
 
   // For non secure CVE2 only the bottom bit of fetch enable is considered
-  assign instr_req_gated = instr_req_int;
+  // Double if: no new fetch while a vector op that uses the instruction interface is in ID
+  // (see fetch_hold_o in cve2_vrf_interface_double)
+  assign instr_req_gated = instr_req_int & ~vrf_fetch_hold;
 
   //////////////
   // ID stage //
@@ -471,6 +510,7 @@ module cve2_core import cve2_pkg::*; #(
     .RV32M          (RV32M),
     .RV32B          (RV32B),
     .RV32VX         (RV32VX),
+    .RV32VXDotp     (RV32VXDotp),
     .XInterface     (XInterface)
   ) id_stage_i (
     .clk_i (clk_i),
@@ -586,11 +626,15 @@ module cve2_core import cve2_pkg::*; #(
     .vrf_wdata_o(vrf_wdata_id),
     .vrf_sel_operation_o(vrf_sel_operation),
     .vrf_memory_op_o(vrf_memory_op),
+    .vrf_multicycle_op_o(vrf_multicycle_op),
     .vrf_mult_ops_o(vrf_mult_ops),
     .vector_done_i(vector_done),
     // Slide instructions
     .vrf_slide_op_o(vrf_slide_op),
     .is_slide_up_o(is_slide_up),
+    // vmacc_vx
+    .vmacc_vx_o(vmacc_vx),
+    .dotp_o(dotp_id),
     // vcfg
     .vcfg_write_o(vcfg_write),
     .vl_max_o(),//(vl_max),
@@ -657,6 +701,7 @@ module cve2_core import cve2_pkg::*; #(
   cve2_ex_block #(
     .RV32M          (RV32M),
     .RV32VX         (RV32VX),
+    .RV32VXDotp     (RV32VXDotp),
     .RV32B          (RV32B)
   ) ex_block_i (
     .clk_i (clk_i),
@@ -686,7 +731,9 @@ module cve2_core import cve2_pkg::*; #(
 
     // Vector extension
     .vec_instr_i(vrf_req),
+    .dotp_i(dotp_ex),
     .mem_op_i(vrf_memory_op),
+    .vrf_if_stall_i(vrf_if_ex_stall), // stall signal from VRF interface for multicycle ops
     .vsew_i(vsew_q),
 
     // Outputs
@@ -779,6 +826,7 @@ module cve2_core import cve2_pkg::*; #(
       .load_start_i(lsu_if_load_addr),
       .unit_stride_i(unit_stride),
       .vec_op_i(vrf_req),
+      .incr_on_gnt_i(vrf_stream),
       // VRF signals
       .vrf_req_i(vrf_lsu_req),
       .vrf_data_i(vrf_rdata_c),
@@ -843,6 +891,80 @@ module cve2_core import cve2_pkg::*; #(
       .vector_op_i(vrf_req),
       .vector_mem_op_i(vrf_lsu_req)
     );
+
+    if (DoubleIf) begin : gen_instr_arbiter
+      // Use also instruction interface to request data from VRF
+      cve2_dmem_switch #(
+      ) dmem_arbiter_inst_i (
+        .clk_i(clk_i),
+        .rst_ni(rst_ni),
+        // Data memory interface (not used)
+        .data_req_o(instr_req_o),
+        .data_gnt_i(instr_gnt_i),
+        .data_rvalid_i(instr_rvalid_i),
+        `ifdef DOUBLE_W_IF
+        .data_we_o(vrf_we_o), // Also have a write port to the imem (added signal)
+        .data_be_o(vrf_be_o),
+        .data_wdata_o(vrf_wdata_o),
+        `else
+        .data_we_o(), // Instruction interface is read only
+        .data_be_o(), // Instruction interface doesn't use byte enables
+        .data_wdata_o(), // Instruction interface doesn't write data
+        `endif
+        .data_addr_o(instr_addr_o),
+        .data_rdata_i(instr_rdata_i),
+        .data_err_i(instr_err_i),
+        // VRF signals
+        .vrf_data_req_i(vrf_instr_data_req),
+        .vrf_data_gnt_o(vrf_instr_data_gnt), // Not used, as instruction interface doesn't request data from VRF
+        .vrf_data_rvalid_o(vrf_instr_data_rvalid), // Not used, as instruction interface doesn't request data from VRF
+        .vrf_data_we_i(vrf_instr_data_we), // Not used, as instruction interface doesn't write to VRF
+        .vrf_data_be_i(vrf_instr_data_be), // Not used, as instruction interface doesn't write to VRF
+        .vrf_data_addr_i(vrf_instr_data_addr), // Not used, as instruction interface doesn't request data from VRF
+        .vrf_data_wdata_i(vrf_instr_data_wdata), // Not used, as instruction interface doesn't write to VRF
+        .vrf_data_rdata_o(vrf_instr_data_rdata), // Not used, as instruction interface doesn't request data from VRF
+        .vrf_data_err_o(vrf_instr_data_err), // Not used, as instruction interface doesn't request data from VRF
+        // Actually coming from if stage not lsu
+        .lsu_data_req_i(if_instr_req),
+        .lsu_data_gnt_o(if_instr_gnt),
+        .lsu_data_rvalid_o(if_instr_rvalid),
+        .lsu_data_we_i(1'b0), // Instruction interface is read only
+        .lsu_data_be_i(4'b0), // Instruction interface doesn't use byte enables
+        .lsu_data_addr_i(if_instr_addr),
+        .lsu_data_wdata_i('0),
+        .lsu_data_rdata_o(if_instr_rdata),
+        .lsu_data_err_o(if_instr_err),
+        .lsu_resp_valid_i(instr_valid_id),
+        .lsu_busy_i(if_busy),
+        // Control signals
+        .vector_op_i(use_double_if),
+        .vector_mem_op_i(1'b0)
+      );
+      assign vrf_instr_data_err = 1'b0; // Not used
+      `ifdef DOUBLE_W_IF
+      assign cluster_instr_req_sel_o = ~if_busy;//1'b0; // TODO: not used for now (to be connected for double if support)
+      `endif
+    end else begin : gen_no_instr_arbiter
+      // Connect instruction interface directly to IF stage
+      assign instr_req_o = if_instr_req;
+      assign instr_addr_o = if_instr_addr;
+      assign if_instr_gnt = instr_gnt_i;
+      assign if_instr_rvalid = instr_rvalid_i;
+      assign if_instr_rdata = instr_rdata_i;
+      assign if_instr_err = instr_err_i;
+      assign vrf_instr_data_gnt = 1'b0; // Not used, as instruction interface doesn't request data from VRF
+      assign vrf_instr_data_rvalid = 1'b0; // Not used, as instruction interface doesn't request data from VRF
+      assign vrf_instr_data_rdata = 32'b0; // Not used, as instruction interface doesn't request data from VRF
+      assign vrf_instr_data_err = 1'b0; // Not used
+      `ifdef DOUBLE_W_IF
+      assign vrf_we_o = 1'b0; // Instruction interface is read only
+      assign vrf_be_o = 1'b0; // Instruction interface doesn't use byte enables
+      assign vrf_wdata_o = 32'b0; // Instruction interface doesn't write data
+      assign cluster_instr_req_sel_o = 1'b0; // Not used, as instruction interface doesn't request data from cluster  
+      `endif
+      
+    end
+
   end else begin : gen_no_dmem_arbiter
     // Connect directly to LSU
     assign data_req_out = lsu_data_req;
@@ -860,6 +982,23 @@ module cve2_core import cve2_pkg::*; #(
     assign lsu_data_rvalid = data_rvalid_i;
     assign lsu_data_rdata = data_rdata_i;
     assign lsu_data_err = data_err_i;
+
+    // Connect instruction interface directly to IF stage
+    assign instr_req_o = if_instr_req;
+    assign instr_addr_o = if_instr_addr;
+    assign if_instr_gnt = instr_gnt_i;
+    assign if_instr_rvalid = instr_rvalid_i;
+    assign if_instr_rdata = instr_rdata_i;
+    assign if_instr_err = instr_err_i;
+    assign vrf_instr_data_gnt = 1'b0; // Not used, as instruction interface doesn't request data from VRF
+    assign vrf_instr_data_rvalid = 1'b0; // Not used, as instruction interface doesn't request data from VRF
+    assign vrf_instr_data_rdata = 32'b0; // Not used, as instruction interface doesn't request data from VRF
+    assign vrf_instr_data_err = 1'b0; // Not used
+    `ifdef DOUBLE_W_IF
+    assign vrf_we_o = 1'b0; // Instruction interface is read only
+    assign vrf_be_o = 1'b0; // Instruction interface doesn't use byte enables
+    assign vrf_wdata_o = 32'b0; // Instruction interface doesn't write data
+    `endif
   end
 
   cve2_wb #(
@@ -974,65 +1113,156 @@ module cve2_core import cve2_pkg::*; #(
   // VRF (Vector Register File) //
   ////////////////////////////////
   if (RV32VX) begin : vrf_if_block
-    // VRF interface, containing the logic for the vector register file
-    cve2_vrf_interface #(
-      .VLEN(VLEN),
-      .PIPE_WIDTH(32)
-    ) cve2_vrf_interface_i (
-      .clk_i(clk_i),
-      .rst_ni(rst_ni),
+    if (DoubleIf) begin : gen_vrf_double_if
+       // VRF interface, containing the logic for the vector register file
+      cve2_vrf_interface_double #(
+        //.VLEN(VLEN),
+        .PIPE_WIDTH(32)
+      ) cve2_vrf_interface_i (
+        .clk_i(clk_i),
+        .rst_ni(rst_ni),
+  
+        .req_i(vrf_req),
+  
+        .rdata_a_o(vrf_rdata_a),
+        .rdata_b_o(vrf_rdata_b),
+        .rdata_c_o(vrf_rdata_c),
+  
+        .wdata_i(vrf_wdata_wb),
+  
+        // Data memory interface
+        .data_req_o(vrf_data_req),
+        .data_gnt_i(vrf_data_gnt),
+        .data_rvalid_i(vrf_data_rvalid),
+        .data_err_i(vrf_data_err),
+        .data_pmp_err_i(pmp_req_err[PMP_D]),        // do I need this?
+        .data_we_o(vrf_data_we),
+        .data_be_o(vrf_data_be),
+        .data_wdata_o(vrf_data_wdata),
+        .data_rdata_i(vrf_data_rdata),
 
-      .req_i(vrf_req),
-
-      .rdata_a_o(vrf_rdata_a),
-      .rdata_b_o(vrf_rdata_b),
-      .rdata_c_o(vrf_rdata_c),
-
-      .wdata_i(vrf_wdata_wb),
-
-      // Data memory interface
-      .data_req_o(vrf_data_req),
-      .data_gnt_i(vrf_data_gnt),
-      .data_rvalid_i(vrf_data_rvalid),
-      .data_err_i(vrf_data_err),
-      .data_pmp_err_i(pmp_req_err[PMP_D]),        // do I need this?
-      .data_we_o(vrf_data_we),
-      .data_be_o(vrf_data_be),
-      .data_wdata_o(vrf_data_wdata),
-      .data_rdata_i(vrf_data_rdata),
-      // LSU control signals
-      .data_load_addr_o(lsu_if_load_addr),
-      .lsu_gnt_i(vrf_lsu_gnt),
-      .lsu_offset_i(lsu_if_addr[1:0]),
-
-      // AGU signals
-      .agu_load_o(agu_load),
-      .agu_get_rs1_o(agu_get_rs1),
-      .agu_get_rs2_o(agu_get_rs2),
-      .agu_get_rd_o(agu_get_rd),
-      .agu_incr_o(agu_incr),
-
-      // control signals
-      .sel_operation_i(vrf_sel_operation),
-      .memory_op_i(vrf_memory_op),
-      .unit_stride_i(unit_stride),
-      .mult_ops_i(vrf_mult_ops),
-      .vector_done_o(vector_done),
-      // Slide
-      .slide_op_i(vrf_slide_op),
-      .slide_offset_i(alu_operand_a_ex),
-      .is_slide_up_i(is_slide_up),
-      // LSU
-      .lsu_req_o(vrf_lsu_req),
-      .lsu_done_i(lsu_resp_valid),
-
-      // CSR
-      .lmul_i(vrf_vlmul),
-      .sew_i(vrf_vsew),
-      .vl_i(vl_q)
-    );
+        // Instruction interface
+        .instr_data_req_o(vrf_instr_data_req),
+        .instr_data_gnt_i(vrf_instr_data_gnt),
+        .instr_data_rvalid_i(vrf_instr_data_rvalid),
+        .instr_data_we_o(vrf_instr_data_we),
+        .instr_data_be_o(vrf_instr_data_be),
+        .instr_data_wdata_o(vrf_instr_data_wdata),
+        .instr_data_rdata_i(vrf_instr_data_rdata),
+        .use_double_if_o(use_double_if),
+        .stream_o(vrf_stream),
+        // LSU control signals
+        .data_load_addr_o(lsu_if_load_addr),
+        .lsu_gnt_i(vrf_lsu_gnt),
+        .lsu_offset_i(lsu_if_addr[1:0]),
+  
+        // AGU signals
+        .agu_load_o(agu_load),
+        .agu_get_rs1_o(agu_get_rs1),
+        .agu_get_rs2_o(agu_get_rs2),
+        .agu_get_rd_o(agu_get_rd),
+        .agu_incr_o(agu_incr),
+  
+        // control signals
+        .sel_operation_i(vrf_sel_operation),
+        .memory_op_i(vrf_memory_op),
+        .unit_stride_i(unit_stride),
+        .mult_ops_i(vrf_mult_ops),
+        .multicycle_op_i(vrf_multicycle_op),
+        .ex_stall_o(vrf_if_ex_stall),
+        .vector_done_o(vector_done),
+        // Slide
+        .slide_op_i(vrf_slide_op),
+        .slide_offset_i(alu_operand_a_ex),
+        .is_slide_up_i(is_slide_up),
+        // Instruction fetch busy: the slave shares the instruction port with fetch
+        .if_busy_i(if_busy),
+        .fetch_hold_o(vrf_fetch_hold),
+        // LSU
+        .lsu_req_o(vrf_lsu_req),
+        .lsu_done_i(lsu_resp_valid),
+  
+        // CSR
+        .lmul_i(vrf_vlmul),
+        .sew_i(vrf_vsew),
+        .vl_i(vl_q)
+      );
+    end else begin : gen_vrf_single_if
+      // VRF interface, containing the logic for the vector register file
+      cve2_vrf_interface #(
+        .VLEN(VLEN),
+        .PIPE_WIDTH(32)
+      ) cve2_vrf_interface_i (
+        .clk_i(clk_i),
+        .rst_ni(rst_ni),
+  
+        .req_i(vrf_req),
+  
+        .rdata_a_o(vrf_rdata_a),
+        .rdata_b_o(vrf_rdata_b),
+        .rdata_c_o(vrf_rdata_c),
+  
+        .wdata_i(vrf_wdata_wb),
+  
+        // Data memory interface
+        .data_req_o(vrf_data_req),
+        .data_gnt_i(vrf_data_gnt),
+        .data_rvalid_i(vrf_data_rvalid),
+        .data_err_i(vrf_data_err),
+        .data_pmp_err_i(pmp_req_err[PMP_D]),        // do I need this?
+        .data_we_o(vrf_data_we),
+        .data_be_o(vrf_data_be),
+        .data_wdata_o(vrf_data_wdata),
+        .data_rdata_i(vrf_data_rdata),
+        // LSU control signals
+        .data_load_addr_o(lsu_if_load_addr),
+        .lsu_gnt_i(vrf_lsu_gnt),
+        .lsu_offset_i(lsu_if_addr[1:0]),
+  
+        // AGU signals
+        .agu_load_o(agu_load),
+        .agu_get_rs1_o(agu_get_rs1[0]),
+        .agu_get_rs2_o(agu_get_rs2[0]),
+        .agu_get_rd_o(agu_get_rd[0]),
+        .agu_incr_o(agu_incr[0]),
+  
+        // control signals
+        .sel_operation_i(vrf_sel_operation),
+        .memory_op_i(vrf_memory_op),
+        .unit_stride_i(unit_stride),
+        .mult_ops_i(vrf_mult_ops),
+        .multicycle_op_i(vrf_multicycle_op),
+        .ex_stall_o(vrf_if_ex_stall),
+        .vector_done_o(vector_done),
+        // Slide
+        .slide_op_i(vrf_slide_op),
+        .slide_offset_i(alu_operand_a_ex),
+        .is_slide_up_i(is_slide_up),
+        // LSU
+        .lsu_req_o(vrf_lsu_req),
+        .lsu_done_i(lsu_resp_valid),
+  
+        // CSR
+        .lmul_i(vrf_vlmul),
+        .sew_i(vrf_vsew),
+        .vl_i(vl_q)
+      );
+      // Signals used only in 2-interface mode
+      assign agu_get_rs1[1] = 1'b0;
+      assign agu_get_rs2[1] = 1'b0;
+      assign agu_get_rd[1]  = 1'b0;
+      assign agu_incr[1]    = 1'b0;
+      assign agu_incr[2]    = 1'b0;
+      assign vrf_instr_data_req = 1'b0; // Not used in single interface mode, as instruction interface doesn't request data from VRF
+      assign vrf_instr_data_we =1'b0;
+      assign vrf_instr_data_be = 4'b0;
+      assign vrf_instr_data_wdata = 32'b0;
+      assign vrf_stream = 1'b0;
+      assign vrf_fetch_hold = 1'b0;
+    end
   end else begin : no_vrf_block
   // Hardwire all output of VRF if to 0
+    assign vrf_fetch_hold = 1'b0;
     assign vrf_rdata_a = 32'b0;
     assign vrf_rdata_b = 32'b0;
     assign vrf_rdata_c = 32'b0;
@@ -1042,49 +1272,134 @@ module cve2_core import cve2_pkg::*; #(
     assign vrf_data_wdata = 32'b0;
     assign lsu_if_load_addr = 1'b0;
     assign agu_load = 1'b0;
-    assign agu_get_rs1 = 1'b0;
-    assign agu_get_rs2 = 1'b0;
-    assign agu_get_rd  = 1'b0;
-    assign agu_incr    = 1'b0;
+    assign agu_get_rs1 = '0;
+    assign agu_get_rs2 = '0;
+    assign agu_get_rd  = '0;
+    assign agu_incr    = '0;
     assign vector_done = 1'b0; //TODO: check
     assign vrf_lsu_req = 1'b0;
+    assign vrf_if_ex_stall = 1'b0;
+    // Double IF signals
+    assign vrf_instr_data_req = 1'b0; // Not used in single interface mode, as instruction interface doesn't request data from VRF
+    assign vrf_instr_data_we =1'b0;
+    assign vrf_instr_data_be = 4'b0;
+    assign vrf_instr_data_wdata = 32'b0;
+    assign vrf_stream = 1'b0;
   end
   if (RV32VX) begin : agu_if_block
     // AGU, translates the VR numbero to a memory address
     // Custom instructions have vrf idx encoded in the scalar register with idx in rs2 field
-    assign vrf_raddr_a  = (vx_instr) ? rf_rdata_b[20:16] : rf_raddr_a;
+    assign vrf_raddr_a  = (vmacc_vx && DoubleIf) ? ( (vx_instr) ? rf_rdata_b[4:0]   : rf_waddr_wb) : ((vx_instr) ? rf_rdata_b[20:16] : rf_raddr_a);
     assign vrf_raddr_b  = (vx_instr) ? rf_rdata_b[12:8]  : rf_raddr_b;
     assign vrf_waddr_wb = (vx_instr) ? rf_rdata_b[4:0]   : rf_waddr_wb;
-    cve2_agu #(
-      .AddrWidth(32),
-      .VLEN(VLEN)
-    ) agu_i (
-      .clk_i(clk_i),
-      .rst_ni(rst_ni),
-      // vrf start address from CSR
-      .vrf_addr_start_i(csr_vrf_addr_start),
-      // register addresses
-      .rs1_i(vrf_raddr_a),
-      .rs2_i(vrf_raddr_b),
-      .rd_i (vrf_waddr_wb),
-      // control signals from VRF
-      .load_i(agu_load),
-      .get_rs1_i(agu_get_rs1),  
-      .get_rs2_i(agu_get_rs2),
-      .get_rd_i(agu_get_rd),  
-      .incr_i(agu_incr),
-      // slide instructions
-      .is_slide_i(vrf_slide_op),
-      .is_slide_up_i(is_slide_up),
-      // memory address output
-      .addr_i(alu_adder_result_ex),
-      .slide_start_addr_o(agu_slide_addr),
-      .mem_if_addr_o(agu_vrf_mem_addr)
-    );
+
+    if (RV32VXDotp) begin : gen_dotp_ctrl
+      // Dot-product controls, sampled together with the VRF indices at the start of the vector op
+      // Tail field of the custom encoding, index register [25:24]: number of active lanes in each
+      // element, 0 = all.
+      logic [1:0] dotp_tail;
+      logic [3:0] dotp_lane_en;
+      assign dotp_tail = vx_instr ? rf_rdata_b[25:24] : 2'b00;
+      always_comb begin
+        if (dotp_id.w16) begin
+          dotp_lane_en = dotp_tail[0] ? 4'b0001 : 4'b0011;
+        end else begin
+          unique case (dotp_tail)
+            2'd1:    dotp_lane_en = 4'b0001;
+            2'd2:    dotp_lane_en = 4'b0011;
+            2'd3:    dotp_lane_en = 4'b0111;
+            default: dotp_lane_en = 4'b1111;
+          endcase
+        end
+      end
+      always_ff @(posedge clk_i or negedge rst_ni) begin
+        if (!rst_ni) begin
+          dotp_q <= '0;
+        end else if (agu_load) begin
+          dotp_q <= '{en: dotp_id.en, w16: dotp_id.w16, sgn: dotp_id.sgn, lane_en: dotp_lane_en};
+        end
+      end
+      // Only while the vector instruction is in ID: a later scalar multiply never sees dotp_q
+      assign dotp_ex = '{en: dotp_q.en & vrf_req, w16: dotp_q.w16, sgn: dotp_q.sgn,
+                         lane_en: dotp_q.lane_en};
+    end else begin : gen_no_dotp_ctrl
+      // No dot products (illegal in the decoder)
+      assign dotp_q  = '0;
+      assign dotp_ex = '0;
+    end
+    if (DoubleIf) begin : gen_agu_double_if
+      cve2_agu_double #(
+        .AddrWidth(32),
+        .VRF_START_ADDR(VRF_START_ADDR),
+        .VRFDynamic(VRFDynamic),
+        .VLEN(VLEN)
+      ) agu_i (
+        .clk_i(clk_i),
+        .rst_ni(rst_ni),
+        // vrf start address from CSR
+        .vrf_addr_start_i(csr_vrf_addr_start),
+        // register addresses
+        .rs1_i(vrf_raddr_a),
+        .rs2_i(vrf_raddr_b),
+        .rd_i (vrf_waddr_wb),
+        // control signals from VRF
+        .load_i(agu_load),
+        .get_rs1_i(agu_get_rs1),  
+        .get_rs2_i(agu_get_rs2),
+        .get_rd_i(agu_get_rd),  
+        .incr_i(agu_incr),
+        .instr_seq_i(vrf_stream),
+        // slide instructions
+        .is_slide_i(vrf_slide_op),
+        .is_slide_up_i(is_slide_up),
+        .vmacc_vx_i(vmacc_vx),
+        // memory address output
+        .addr_i(alu_adder_result_ex),
+        .slide_start_addr_o(agu_slide_addr),
+        .mem_if_addr_o(agu_vrf_mem_addr),
+        .instr_mem_if_addr_o(vrf_instr_data_addr)
+      );
+
+    end else begin :  gen_agu_single_if
+      cve2_agu #(
+        .AddrWidth(32),
+        .VRF_START_ADDR   (VRF_START_ADDR),
+        .VRFDynamic       (VRFDynamic),
+        .VLEN(VLEN)
+      ) agu_i (
+        .clk_i(clk_i),
+        .rst_ni(rst_ni),
+        // vrf start address from CSR
+        .vrf_addr_start_i(csr_vrf_addr_start),
+        // register addresses
+        .rs1_i(vrf_raddr_a),
+        .rs2_i(vrf_raddr_b),
+        .rd_i (vrf_waddr_wb),
+        // control signals from VRF
+        .load_i(agu_load),
+        .get_rs1_i(agu_get_rs1[0]),  
+        .get_rs2_i(agu_get_rs2[0]),
+        .get_rd_i(agu_get_rd[0]),  
+        .incr_i(agu_incr[0]),
+        // slide instructions
+        .is_slide_i(vrf_slide_op),
+        .is_slide_up_i(is_slide_up),
+        // memory address output
+        .addr_i(alu_adder_result_ex),
+        .slide_start_addr_o(agu_slide_addr),
+        .mem_if_addr_o(agu_vrf_mem_addr)
+      );
+      // Double IF signals
+      assign vrf_instr_data_addr = 32'b0;
+    end
   end else begin : no_agu_block
   // Address generated by agu is not used, hardwire to 0
     assign agu_vrf_mem_addr = 32'b0;
+    assign dotp_q  = '0;
+    assign dotp_ex = '0;
     assign agu_slide_addr         = 32'b0;
+    // Double IF signals
+    assign vrf_instr_data_addr = 32'b0;
   end
 
 
@@ -1108,6 +1423,7 @@ module cve2_core import cve2_pkg::*; #(
     .RV32E            (RV32E),
     .RV32M            (RV32M),
     .RV32VX           (RV32VX),
+    .VRFDynamic       (VRFDynamic),
     .VLEN             (VLEN),
     .VRF_START_ADDR   (VRF_START_ADDR),
     .RV32B            (RV32B)
@@ -1160,8 +1476,10 @@ module cve2_core import cve2_pkg::*; #(
     .debug_ebreaku_o    (debug_ebreaku),
     .trigger_match_o    (trigger_match),
 
+
     // RV32VX related CSRs
     .csr_vrfaddr_o (csr_vrf_addr_start),
+
     .pc_if_i(pc_if),
     .pc_id_i(pc_id),
 

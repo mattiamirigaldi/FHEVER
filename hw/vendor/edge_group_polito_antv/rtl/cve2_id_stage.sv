@@ -23,6 +23,7 @@ module cve2_id_stage #(
   parameter cve2_pkg::rv32m_e RV32M           = cve2_pkg::RV32MFast,
   parameter cve2_pkg::rv32b_e RV32B           = cve2_pkg::RV32BNone,
   parameter bit               RV32VX          = 1'b0,
+  parameter bit               RV32VXDotp      = 1'b1,
   parameter bit               XInterface      = 1'b0
 ) (
   input  logic                      clk_i,
@@ -136,11 +137,16 @@ module cve2_id_stage #(
   output logic [31:0]               vrf_wdata_o,
   output logic [3:0]                vrf_sel_operation_o,
   output logic                      vrf_memory_op_o,
+  output logic                      vrf_multicycle_op_o,
   output logic                      vrf_mult_ops_o,
   input  logic                      vector_done_i,
   // Slide instructions
   output logic                      vrf_slide_op_o,
   output logic                      is_slide_up_o,
+  // vmacc_vx
+  output logic                      vmacc_vx_o,
+  // Dot products
+  output cve2_pkg::dotp_ctrl_t      dotp_o,
   // Vector cfg
   output logic                      vcfg_write_o,
   output logic                      vl_max_o,
@@ -212,6 +218,8 @@ module cve2_id_stage #(
 
   // Decoder/Controller, ID stage internal signals
   logic        illegal_insn_dec;
+  cve2_pkg::dotp_ctrl_t dotp_dec;
+  logic        illegal_dotp_sew;
   logic        ebrk_insn;
   logic        mret_insn_dec;
   logic        dret_insn_dec;
@@ -269,6 +277,7 @@ module cve2_id_stage #(
   // Vslide internal signals
   logic [31:0] vslide_op_a;
   logic [31:0] vslided_op_a;
+  logic        vslide_op_a_ovf; // element offset does not fit in 32 bits once scaled to bytes
 
   // ALU Control
   alu_op_e     alu_operator;
@@ -365,7 +374,7 @@ module cve2_id_stage #(
     // Result Interface
     assign x_result_ready_o = 1'b1;
     if (RV32VX) begin
-      assign illegal_insn_o = instr_valid_i & ((illegal_csr_insn_i | (x_issue_valid_o & x_issue_ready_i & ~x_issue_resp_i.accept)) | (vrf_req_o && illegal_vec_csr_insn_i));
+      assign illegal_insn_o = instr_valid_i & ((illegal_csr_insn_i | (x_issue_valid_o & x_issue_ready_i & ~x_issue_resp_i.accept)) | (vrf_req_o && illegal_vec_csr_insn_i) | illegal_dotp_sew);
       assign multicycle_done = lsu_req_dec ? lsu_resp_valid_i : (illegal_insn_dec ? coproc_done : (vrf_req_o ? vector_done_i : ex_valid_i));
 
     end else begin
@@ -400,7 +409,7 @@ module cve2_id_stage #(
     assign unused_x_result_valid = x_result_valid_i;
     assign unused_x_result       = x_result_i;
     if (RV32VX) begin
-      assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec) | (vrf_req_o && illegal_vec_csr_insn_i);
+      assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec | illegal_dotp_sew) | (vrf_req_o && illegal_vec_csr_insn_i);
       assign multicycle_done = lsu_req_dec ? lsu_resp_valid_i : (vrf_req_o ? vector_done_i : ex_valid_i);
     end else begin
       assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec);  
@@ -423,12 +432,24 @@ module cve2_id_stage #(
   if (RV32VX) begin
     assign vrf_wdata_o = result_ex_i;
     assign vslide_op_a = (alu_op_a_mux_sel == OP_A_IMM) ? imm_a : rf_rdata_a_fwd;
-    assign vslided_op_a = vslide_op_a << vsew_i;
+    // RVV: OFFSET is an unsigned XLEN-bit value and is never truncated. Saturate
+    // the byte offset instead of letting the shift wrap, so a huge offset still
+    // compares >= vl in the VRF interface (empty slide) rather than aliasing to
+    // a small one.
+    always_comb begin
+      case (vsew_i)
+        VSEW_16: vslide_op_a_ovf = vslide_op_a[31];
+        VSEW_32: vslide_op_a_ovf = |vslide_op_a[31:30];
+        default: vslide_op_a_ovf = 1'b0;
+      endcase
+    end
+    assign vslided_op_a = vslide_op_a_ovf ? 32'hFFFF_FFFF : (vslide_op_a << vsew_i);
     // Conf VEC CSRs
     assign vcfg_write_o = vcfg_write & instr_executing;
   end else begin
     assign vrf_wdata_o = '0;
     assign vslide_op_a = '0;
+    assign vslide_op_a_ovf = 1'b0;
     assign vslided_op_a = '0;
     // Conf VEC CSRS
     assign vcfg_write_o = 1'b0;
@@ -451,41 +472,34 @@ module cve2_id_stage #(
   end
 
   // Main ALU MUX for Operand A
-  // 2 levels
-  // it has been modified to correctly handle immediate and scalar values when SEW<32 for vector instructions
+  // Split in 2 levels to shorten the critical path: the first level selects the source, the
+  // second one replicates scalar sources (rs1/imm) on all the elements when SEW<32 for vector
+  // arithmetic instructions. The second level selectors only depend on decoded signals, so they
+  // are ready in parallel with the source selection.
   logic [31:0] opa_src;
+  logic        opa_bcast;
+
   always_comb begin : opa_src_mux
-    if (RV32VX) begin
-      unique case (alu_op_a_mux_sel)
-        OP_A_REG_A:  opa_src = rf_rdata_a_fwd;
-        OP_A_VREG:   opa_src = vrf_rdata_a_i;
-        OP_A_FWD:    opa_src = lsu_addr_last_i;
-        OP_A_CURRPC: opa_src = pc_id_i;
-        OP_A_IMM:    opa_src = imm_a;
-        default:     opa_src = pc_id_i;
-      endcase
-    end else begin
-      unique case (alu_op_a_mux_sel)
-        OP_A_REG_A:  alu_operand_a = rf_rdata_a_fwd;
-        OP_A_FWD:    alu_operand_a = lsu_addr_last_i;
-        OP_A_CURRPC: alu_operand_a = pc_id_i;
-        OP_A_IMM:    alu_operand_a = imm_a;
-        default:     alu_operand_a = pc_id_i;
-      endcase
-    end
+    unique case (alu_op_a_mux_sel)
+      OP_A_REG_A:  opa_src = rf_rdata_a_fwd;
+      OP_A_VREG:   opa_src = vrf_rdata_a_i;     // [VEC] Vector extension
+      OP_A_FWD:    opa_src = lsu_addr_last_i;
+      OP_A_CURRPC: opa_src = pc_id_i;
+      OP_A_IMM:    opa_src = imm_a;
+      default:     opa_src = pc_id_i;
+    endcase
   end
 
+  // Vector register operands already hold SEW-wide elements, only scalar sources are replicated
+  assign opa_bcast = varith_op & ((alu_op_a_mux_sel == OP_A_REG_A) | (alu_op_a_mux_sel == OP_A_IMM));
+
   always_comb begin : alu_operand_a_mux
-    if (RV32VX) begin
-      unique casez ({slide_addr_req_i, varith_op, vsew_i})
-        {1'b1, 1'b?, 3'b???}: alu_operand_a = vslided_op_a;
-        {1'b0, 1'b1, VSEW_8}:  alu_operand_a = {4{opa_src[7:0]}};
-        {1'b0, 1'b1, VSEW_16}: alu_operand_a = {2{opa_src[15:0]}};
-        default:               alu_operand_a = opa_src;
-      endcase
-    end else begin
-      alu_operand_a = opa_src;
-    end
+    unique casez ({RV32VX & slide_addr_req_i, opa_bcast, vsew_i})
+      {1'b1, 1'b?, 3'b???}:  alu_operand_a = vslided_op_a;   // Support for vector slide
+      {1'b0, 1'b1, VSEW_8}:  alu_operand_a = {4{opa_src[7:0]}};
+      {1'b0, 1'b1, VSEW_16}: alu_operand_a = {2{opa_src[15:0]}};
+      default:               alu_operand_a = opa_src;
+    endcase
   end
 
   op_a_sel_e  unused_a_mux_sel;
@@ -517,72 +531,68 @@ module cve2_id_stage #(
       IMM_B_VCFG})
 
   // ALU MUX for Operand B - Modified to include vector register
-  // it has been modified to correctly handle immediate and scalar values when SEW<32 for vector instructions
+  // Split in 2 levels as for operand A, scalar sources are replicated when SEW<32 for vector
+  // arithmetic instructions.
   logic [31:0] opb_src;
+  logic        opb_bcast;
+
+  always_comb begin : opb_src_mux
+    unique case (alu_op_b_mux_sel)
+      OP_B_REG_B: opb_src = rf_rdata_b_fwd;
+      OP_B_VREG:  opb_src = vrf_rdata_b_i;     // [VEC] Vector extension
+      OP_B_IMM:   opb_src = imm_b;
+      default:    opb_src = rf_rdata_b_fwd;
+    endcase
+  end
+
+  assign opb_bcast = varith_op & ((alu_op_b_mux_sel == OP_B_REG_B) | (alu_op_b_mux_sel == OP_B_IMM));
+
   always_comb begin : alu_operand_b_mux
-    if (RV32VX) begin
-      unique case (alu_op_b_mux_sel)
-        OP_B_REG_B: opb_src = rf_rdata_b_fwd;
-        OP_B_VREG:  opb_src = vrf_rdata_b_i;
-        OP_B_IMM:   opb_src = imm_b;
-        default:    opb_src = rf_rdata_b_fwd;
-      endcase
-    end else begin
-      alu_operand_b = (alu_op_b_mux_sel == OP_B_IMM) ? imm_b : rf_rdata_b_fwd;
-    end
+    unique casez ({opb_bcast, vsew_i})
+      {1'b1, VSEW_8}:  alu_operand_b = {4{opb_src[7:0]}};
+      {1'b1, VSEW_16}: alu_operand_b = {2{opb_src[15:0]}};
+      default:         alu_operand_b = opb_src;
+    endcase
   end
-
-  always_comb begin: alu_operand_b_vsew_mux
-    if (RV32VX) begin
-      unique casez ({varith_op, vsew_i})
-        {1'b1, VSEW_8}:  alu_operand_b = {4{opb_src[7:0]}};
-        {1'b1, VSEW_16}: alu_operand_b = {2{opb_src[15:0]}};
-        default:         alu_operand_b = opb_src;
-      endcase
-    end else begin
-      alu_operand_b = opb_src;
-    end
-  end
-
-  logic [31:0] opa_mult_src, opb_mult_src;
-  logic [31:0] alu_operand_a_mult, alu_operand_b_mult;
-  always_comb begin : alu_operand_b_mult_mux
-    opb_mult_src = '0;
-    opa_mult_src = '0;
-    alu_operand_a_mult = '0;
-    alu_operand_b_mult = '0;
-    if (RV32VX) begin
-     // different muxing for mult to shorten the critical path
-      unique case (alu_op_a_mux_sel)
-        OP_A_VREG:  opa_mult_src = vrf_rdata_a_i;
-        default:    opa_mult_src = rf_rdata_a_fwd;
-      endcase
-      unique case ({vsew_i})
-        {VSEW_8}:  alu_operand_a_mult = {4{opa_mult_src[7:0]}};
-        {VSEW_16}: alu_operand_a_mult = {2{opa_mult_src[15:0]}};
-        default:         alu_operand_a_mult = opa_mult_src;
-      endcase
-      // Operand B
-      unique case (alu_op_b_mux_sel)
-        OP_B_VREG:  opb_mult_src = vrf_rdata_b_i;
-        default:    opb_mult_src = rf_rdata_b_fwd;
-      endcase
-      unique case ({vsew_i})
-        {VSEW_8}:  alu_operand_b_mult = {4{opb_mult_src[7:0]}};
-        {VSEW_16}: alu_operand_b_mult = {2{opb_mult_src[15:0]}};
-        default:         alu_operand_b_mult = opb_mult_src;
-      endcase
-
-    end
-  end
-
 
   // Vector ALU MUX for Operand C - now it can take just one value
   assign alu_operand_c_ex_o = (RV32VX) ? vrf_rdata_c_i : 32'h0;
-  // MUL/DIV MUX for Operand A
-  assign multdiv_operand_a_ex_o = (RV32VX) ? alu_operand_a_mult : rf_rdata_a_fwd;
-  // MUL/DIV MUX for Operand B
-  assign multdiv_operand_b_ex_o = (RV32VX) ? alu_operand_b_mult : rf_rdata_b_fwd;
+
+  // MUL/DIV operand MUXes
+  // Dedicated MUXes instead of reusing the ALU operands, to shorten the critical path into the
+  // multiplier: MUL/DIV (scalar and vector) only take rs1/rs2 or a vector register as operands,
+  // never the PC, the immediates or the slide address.
+  if (RV32VX) begin : gen_multdiv_operand_vec
+    logic [31:0] opa_mult_src, opb_mult_src;
+    logic        opa_mult_bcast, opb_mult_bcast;
+
+    assign opa_mult_src = (alu_op_a_mux_sel == OP_A_VREG) ? vrf_rdata_a_i : rf_rdata_a_fwd;
+    assign opb_mult_src = (alu_op_b_mux_sel == OP_B_VREG) ? vrf_rdata_b_i : rf_rdata_b_fwd;
+
+    // Replicate rs1/rs2 only for vector instructions (.vx variants): scalar MUL/DIV must not be
+    // affected by the current SEW
+    assign opa_mult_bcast = varith_op & (alu_op_a_mux_sel != OP_A_VREG);
+    assign opb_mult_bcast = varith_op & (alu_op_b_mux_sel != OP_B_VREG);
+
+    always_comb begin : multdiv_operand_a_mux
+      unique casez ({opa_mult_bcast, vsew_i})
+        {1'b1, VSEW_8}:  multdiv_operand_a_ex_o = {4{opa_mult_src[7:0]}};
+        {1'b1, VSEW_16}: multdiv_operand_a_ex_o = {2{opa_mult_src[15:0]}};
+        default:         multdiv_operand_a_ex_o = opa_mult_src;
+      endcase
+    end
+
+    always_comb begin : multdiv_operand_b_mux
+      unique casez ({opb_mult_bcast, vsew_i})
+        {1'b1, VSEW_8}:  multdiv_operand_b_ex_o = {4{opb_mult_src[7:0]}};
+        {1'b1, VSEW_16}: multdiv_operand_b_ex_o = {2{opb_mult_src[15:0]}};
+        default:         multdiv_operand_b_ex_o = opb_mult_src;
+      endcase
+    end
+  end else begin : gen_multdiv_operand_scalar
+    assign multdiv_operand_a_ex_o = rf_rdata_a_fwd;
+    assign multdiv_operand_b_ex_o = rf_rdata_b_fwd;
+  end
 
 
   /////////////////////////////////////////
@@ -627,6 +637,7 @@ module cve2_id_stage #(
     .RV32M          (RV32M),
     .RV32B          (RV32B),
     .RV32VX         (RV32VX),
+    .RV32VXDotp     (RV32VXDotp),
     .XInterface     (XInterface)
   ) decoder_i (
     .clk_i (clk_i),
@@ -702,9 +713,12 @@ module cve2_id_stage #(
     .vrf_we_o(vrf_we_id_o),
     .vrf_sel_operation_o(vrf_sel_operation_o),
     .vrf_memory_op_o(vrf_memory_op_o),
+    .vrf_multicycle_o(vrf_multicycle_op_o),
     .vrf_mult_ops_o(vrf_mult_ops_o),
     .vrf_slide_op_o(vrf_slide_op),
     .is_slide_up_o(is_slide_up),
+    .vmacc_vx_o(vmacc_vx_o),
+    .dotp_o(dotp_dec),
     .vx_instr_o(vx_instr_o),
     // vector immediates
     .imm_v_type_o(imm_v_type),
@@ -723,13 +737,27 @@ module cve2_id_stage #(
   );
 
   if (RV32VX) begin
-    assign vrf_req_o = vrf_req & instr_executing;
+    if (RV32VXDotp) begin : gen_dotp
+      // Dot products are defined for SEW=32 only (Zvdot4a8i): any other SEW is illegal, and the
+      // request is not forwarded to the VRF
+      assign illegal_dotp_sew = dotp_dec.en && (vsew_i != VSEW_32);
+      assign dotp_o           = dotp_dec;
+    end else begin : gen_no_dotp
+      // Dot products are illegal in the decoder
+      logic unused_dotp_dec;
+      assign unused_dotp_dec  = ^dotp_dec;
+      assign illegal_dotp_sew = 1'b0;
+      assign dotp_o           = '0;
+    end
+    assign vrf_req_o = vrf_req & instr_executing & ~illegal_dotp_sew;
     assign vrf_slide_op_o = vrf_slide_op & instr_executing;
     assign is_slide_up_o = is_slide_up & instr_executing;
     assign unit_stride_o = unit_stride & instr_executing;
     assign vl_keep_o = vl_keep & instr_executing;
     assign vmem_ops_eew_o = vmem_ops_eew & {3{instr_executing}};
   end else begin
+    assign illegal_dotp_sew = 1'b0;
+    assign dotp_o    = '0;
     assign vrf_req_o = 1'b0;
     assign vrf_slide_op_o = 1'b0;
     assign is_slide_up_o = 1'b0;

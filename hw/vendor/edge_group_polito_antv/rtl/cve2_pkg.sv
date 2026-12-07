@@ -12,28 +12,11 @@ package cve2_pkg;
   //////////////////////
   // Vector Extension //
   //////////////////////
-  // Default values, should be actually passed by the upstream module
-  localparam logic [31:0] VLENb               = 32'd4096; // Vector register file length in bits
+
+  localparam logic [31:0] VLENb               = 32'd2056; // Vector register file length in bits
+  //localparam int unsigned VAddrWidth          = $clog2(VLENb / 8);
   localparam logic [31:0] VRF_START_ADDR_FULL = 32'h00020000;
   
-  // Vector register file states
-  typedef enum logic [3:0]{
-    VRF_IDLE,
-    VRF_START,
-    VRF_INT_READ1,
-    VRF_INT_READ2,
-    VRF_INT_READ3,
-    VRF_INT_WRITE,
-    VRF_LOAD_SLIDE,
-    VRF_READ,
-    VRF_WRITE,
-    VRF_LOAD,
-    VRF_LOAD_WAITGNT,
-    VRF_LOAD_WRITE,
-    VRF_STORE_READ,
-    VRF_STORE_WAITLSU,
-    VRF_STORE_WAITGNT
-  } vrf_state_t;
 
   // Vector CSR data types - vsew
   typedef enum logic[2:0] {
@@ -52,6 +35,15 @@ package cve2_pkg;
     VLMUL_4  = 3'b010,
     VLMUL_8  = 3'b011
   } vlmul_e;
+
+  // Dot-product instructions (vdot4a*, xvdot4a*, xvdot2a*): vd[i] += sum of the lane products
+  // of vs2[i] and vs1[i]/x[rs1], with 32-bit accumulation (vtype SEW must be 32).
+  typedef struct packed {
+    logic       en;       // dot-product instruction
+    logic       w16;      // 0: 4 x 8-bit lanes, 1: 2 x 16-bit lanes
+    logic [1:0] sgn;      // signedness: [0] op_a (vs1/rs1), [1] op_b (vs2)
+    logic [3:0] lane_en;  // active lanes (tail field of the custom encoding), lane 0 = LSBs
+  } dotp_ctrl_t;
 
 
   ////////////////
@@ -163,6 +155,8 @@ package cve2_pkg;
     ALU_LTU,
     ALU_GE,
     ALU_GEU,
+    ALU_GT,
+    ALU_GTU,
     ALU_EQ,
     ALU_NE,
     // RV32B
@@ -500,6 +494,7 @@ package cve2_pkg;
     // Custom CSRs for RV32x extension
     // Custom CSRs encoding space R/W 0x800-0x8FF
     CSR_VRFADDR       = 12'h8E0,
+
     // Machine Counter/Timers
     CSR_MCOUNTINHIBIT  = 12'h320,
     CSR_MHPMEVENT3     = 12'h323,

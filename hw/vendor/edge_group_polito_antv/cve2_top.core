@@ -74,6 +74,18 @@ parameters:
     default: cve2_pkg::RV32MSingleCycle
     paramtype: vlogdefine
     description: "RV32M implementation parameter enum. See the cve2_pkg::rv32m_e enum in cve2_pkg.sv for permitted values."
+  
+  DOUBLE_W_IF:
+    datatype: bool
+    default: false
+    paramtype: vlogdefine
+    description: "Whether to use a double-width instruction interface to the VRF."
+
+  NO_DOTP:
+    datatype: bool
+    paramtype: vlogdefine
+    description: "Disable the dot-product instructions (RV32VXDotp = 0), to measure their overhead."
+
 
 targets:
   default: &default_target
