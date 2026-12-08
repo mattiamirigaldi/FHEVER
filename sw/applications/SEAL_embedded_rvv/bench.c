@@ -241,7 +241,16 @@ uint64_t bench_hash(const void *p, size_t nwords)
     return h;
 }
 
-uint32_t bench_vlen_bits(void) { return (uint32_t)(rvv_vlmax_e32m1() * 32); }
+/* 0 in scalar-only builds: they must not execute any vector instruction, so
+   that they also run on a core without vector unit (CVE2, RV32VX = 0). */
+uint32_t bench_vlen_bits(void)
+{
+#if BENCH_SCALAR_ONLY
+    return 0;
+#else
+    return (uint32_t)(rvv_vlmax_e32m1() * 32);
+#endif
+}
 
 uint32_t bench_lmul(void) { return RVV_LMUL; }
 
