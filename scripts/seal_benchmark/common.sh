@@ -24,19 +24,31 @@ JOBS="${JOBS:-$(( $(nproc) > 3 ? $(nproc) - 2 : 1 ))}"
 SIM_TIMEOUT="${SIM_TIMEOUT:-}"
 
 # -----------------------------------------------------------------------------
-# Hardware configurations: NAME  RV32VX  VLEN   (make mcu-gen RV32VX=.. VLEN=..)
+# Hardware configurations:
+#   NAME  RV32VX  VLEN  DOUBLE_IF   (make mcu-gen RV32VX=.. VLEN=.. DOUBLE_IF=..)
 #   CVE2                ANT-V with its vector extension off (RV32VX=0): the
 #                       scalar cve2 core (CPU=cv32e20); VLEN is not used
-#   VLEN2048, VLEN4096  ANT-V (hw/vendor/edge_group_polito_antv): cve2 with its
-#                       vector extension, VLEN bits per vector register. The
-#                       32 vector registers are mapped in SRAM (32 x VLEN/8
+#   SINGLE_IF_VLEN<W>   ANT-V (hw/vendor/edge_group_polito_antv): cve2 with its
+#                       vector extension, VLEN = W bits per vector register.
+#                       The 32 vector registers are mapped in SRAM (32 x VLEN/8
 #                       bytes: 8 KiB / 16 KiB, in the 64 KiB `vrf` linker
-#                       section of configs/seal_embedded.hjson)
+#                       section) and accessed through the data port only.
+#                       configs/seal_embedded.hjson: onetoM bus, 16 banks.
+#   DOUBLE_IF_VLEN<W>   the same with ANT-V's double VRF interface: vector
+#                       instructions also use the instruction port (even words
+#                       of each vector register on the data port, odd words on
+#                       the instruction port). configs/seal_embedded_double_if.hjson:
+#                       NtoM bus, the vrf section in two interleaved banks.
+#   VLEN2048, VLEN4096  former names of SINGLE_IF_VLEN2048 / _VLEN4096
 # -----------------------------------------------------------------------------
 CONFIGS=(
-    "CVE2      0  2048"
-    "VLEN2048  1  2048"
-    "VLEN4096  1  4096"
+    "CVE2                0  2048  0"
+    "SINGLE_IF_VLEN2048  1  2048  0"
+    "SINGLE_IF_VLEN4096  1  4096  0"
+    "DOUBLE_IF_VLEN2048  1  2048  1"
+    "DOUBLE_IF_VLEN4096  1  4096  1"
+    "VLEN2048            1  2048  0"
+    "VLEN4096            1  4096  0"
 )
 
 # BENCH_SELECT mask of each job (see sw/applications/SEAL_embedded_rvv/bench_config.h)
@@ -62,12 +74,12 @@ declare -A SELECT=(
     [prof_sample_asym]=BENCH_SEL_PROF_SAMPLE_ASYM
 )
 
-# Prints "RV32VX VLEN" of a preset, nothing if unknown.
+# Prints "RV32VX VLEN DOUBLE_IF" of a preset, nothing if unknown.
 config_params() {   # config_params <NAME>
-    local c name rv32vx vlen
+    local c name rv32vx vlen dif
     for c in "${CONFIGS[@]}"; do
-        read -r name rv32vx vlen <<<"$c"
-        [[ "$name" == "$1" ]] && { echo "$rv32vx $vlen"; return 0; }
+        read -r name rv32vx vlen dif <<<"$c"
+        [[ "$name" == "$1" ]] && { echo "$rv32vx $vlen $dif"; return 0; }
     done
     return 1
 }
@@ -150,34 +162,44 @@ select_of() {   # select_of <job>
 # Work tree of one hardware configuration: copy of the repository (mcu-gen
 # rewrites generated files, so configurations cannot share one tree),
 # hardware generated for it, Verilator model.
-#   prepare_tree <tree> <rv32vx> <vlen> <hw_log> <rebuild: 0|1>
+#   prepare_tree <tree> <rv32vx> <vlen> <hw_log> <rebuild: 0|1> [<double_if: 0|1>]
 # The sources are always synced and mcu-gen always runs (it also writes the
-# linker script, from configs/seal_embedded.hjson). The Verilator model is
-# rebuilt if <rebuild> is 1, if it is missing, or if it was built for another
+# linker script, from configs/seal_embedded.hjson, or with double_if = 1 from
+# configs/seal_embedded_double_if.hjson). The Verilator model is rebuilt if
+# <rebuild> is 1, if it is missing, or if it was built for another
 # configuration. Call it inside with_tree_lock.
 # -----------------------------------------------------------------------------
 prepare_tree() {
-    local tree=$1 rv32vx=$2 vlen=$3 hwlog=$4 rebuild=$5
-    local params="RV32VX=$rv32vx VLEN=$vlen"
+    local tree=$1 rv32vx=$2 vlen=$3 hwlog=$4 rebuild=$5 dif=${6:-0}
+    local params="RV32VX=$rv32vx VLEN=$vlen DOUBLE_IF=$dif"
+    # the double-interface config sets its own banks (14 + 2 interleaved):
+    # MEMORY_BANKS would override them
+    local banks="MEMORY_BANKS=16"
+    [[ "$dif" == 1 ]] && banks=""
     local bin=$tree/$SIM_REL/Vtestharness stamp=$tree/build/.seal_hw_params
     mkdir -p "$tree"
     rsync -a --delete --exclude '/build/' --exclude '/seal_bench_results/' \
         --exclude '/fpga_results/' --exclude '/scripts/seal_benchmark/output/' \
         "$REPO/" "$tree/" || return 1
     if [[ "$rebuild" != 1 && -x "$bin" && "$(cat "$stamp" 2>/dev/null)" == "$params" ]]; then
-        make -C "$tree" mcu-gen CPU=cv32e20 MEMORY_BANKS=16 $params >"$hwlog" 2>&1 || return 1
+        make -C "$tree" mcu-gen CPU=cv32e20 $banks $params >"$hwlog" 2>&1 || return 1
         echo "Verilator model reused ($params)" >>"$hwlog"
     else
         {
-            make -C "$tree" mcu-gen CPU=cv32e20 MEMORY_BANKS=16 $params &&
-            make -C "$tree" verilator-sim
+            make -C "$tree" mcu-gen CPU=cv32e20 $banks $params &&
+            make -C "$tree" verilator-sim DOUBLE_IF=$dif
         } >"$hwlog" 2>&1 || return 1
         [[ -x "$bin" ]] || return 1
         echo "$params" >"$stamp"
     fi
     # the generated package must carry the requested configuration
     local pkg=$tree/hw/core-v-mini-mcu/include/core_v_mini_mcu_pkg.sv
-    grep -q "VLEN *= *$vlen;" "$pkg" && grep -q "RV32VX *= *1'b$rv32vx;" "$pkg"
+    grep -q "VLEN *= *$vlen;" "$pkg" && grep -q "RV32VX *= *1'b$rv32vx;" "$pkg" || return 1
+    if [[ "$dif" == 1 ]]; then
+        grep -q "BusType *= *NtoM;" "$pkg"
+    else
+        grep -q "BusType *= *onetoM;" "$pkg"
+    fi
 }
 
 # build_firmware <tree> <out_dir> <compiler flags> [SE_PARAMS_N]

@@ -15,17 +15,20 @@
 #   3. writes REPORT.md (results tables) in the results folder.
 #
 # Usage:
-#   profile_vectorized_se_encryption.sh --config VLEN2048 --lmul "1 2 4" --ntt kl_lazy
-#   profile_vectorized_se_encryption.sh --config VLEN4096 --lmul 2 --ntt kl_reuse -n 1024 --benches kernels
+#   profile_vectorized_se_encryption.sh --config SINGLE_IF_VLEN2048 --lmul "1 2 4" --ntt kl_lazy
+#   profile_vectorized_se_encryption.sh --config DOUBLE_IF_VLEN4096 --lmul 2 --ntt kl_reuse -n 1024 --benches kernels
 #   profile_vectorized_se_encryption.sh --vlen 1024 --lmul 4
 #   profile_vectorized_se_encryption.sh --report-only <RESULTS_DIR>
 #
 # Options:
-#   -c, --config NAME     ANT-V preset: VLEN2048 or VLEN4096 (VLEN in bits);
-#                         see CONFIGS in common.sh
+#   -c, --config NAME     ANT-V preset: SINGLE_IF_VLEN2048, SINGLE_IF_VLEN4096,
+#                         DOUBLE_IF_VLEN2048, DOUBLE_IF_VLEN4096 (VLEN in bits;
+#                         single or double VRF interface); see CONFIGS in
+#                         common.sh. VLEN2048/VLEN4096 = SINGLE_IF_*.
 #   --vlen W              custom ANT-V configuration: VLEN = W bits (power of
 #                         two); with --config, overrides the preset's VLEN.
 #                         Named VLEN<W> unless --config gives a name.
+#                         Single VRF interface unless the preset has DOUBLE_IF.
 #   -l, --lmul "L..."     RVV_LMUL values, 1 2 4                   (default "4")
 #   --ntt V               NTT of the vector encryption: kl_v1, kl_reuse,
 #                         kl_lazy (default: the one set in kernels/ntt/rvv_ntt.h)
@@ -64,7 +67,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 usage() { sed -n '2,/^# =====/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit "${1:-0}"; }
 
-CFG="" VLEN=""
+CFG="" VLEN="" DIF=0
 LMUL="4" NTT="" N="1024 2048 4096" BENCHES="kernels sym asym"
 RESULTS_DIR="" REPS=1 REBUILD_HW=0 REPORT_ONLY=""
 while [[ $# -gt 0 ]]; do
@@ -100,7 +103,10 @@ make_report() {
         echo
         [[ -f "$RESULTS_DIR/config.txt" ]] && sed 's/^/    /' "$RESULTS_DIR/config.txt" && echo
         # ELFs: code size of the NTT functions (memory table)
-        python3 "$APP_DIR/scripts/bench_to_md.py" "${res[@]}" --elf "$RESULTS_DIR"/*/main.elf
+        # label the VLEN column with the preset name (e.g. DOUBLE_IF_VLEN2048)
+        local label
+        label=$(sed -nE 's/^config: +([^ ]+) \(.*VLEN=([0-9]+).*/--label=\2=\1/p' "$RESULTS_DIR/config.txt" 2>/dev/null)
+        python3 "$APP_DIR/scripts/bench_to_md.py" "${res[@]}" --elf "$RESULTS_DIR"/*/main.elf $label
     } >"$RESULTS_DIR/REPORT.md"
     echo "report: $RESULTS_DIR/REPORT.md"
 }
@@ -113,14 +119,17 @@ fi
 
 # ---- configuration ----------------------------------------------------------
 if [[ -n "$CFG" ]] && preset=$(config_params "$CFG"); then
-    read -r p_rv32vx p_vlen <<<"$preset"
+    read -r p_rv32vx p_vlen DIF <<<"$preset"
     [[ "$p_rv32vx" == 1 ]] || {
         echo "--config $CFG has no vector extension (scalar profile: seal_embedded_profile.sh)" >&2
         exit 1
     }
     VLEN=${VLEN:-$p_vlen}
 fi
-[[ -n "$VLEN" ]] || { echo "give --config VLEN2048|VLEN4096 or --vlen (see --help)" >&2; exit 1; }
+[[ -n "$VLEN" ]] || {
+    echo "give --config SINGLE_IF_VLEN2048|SINGLE_IF_VLEN4096|DOUBLE_IF_VLEN2048|DOUBLE_IF_VLEN4096 or --vlen (see --help)" >&2
+    exit 1
+}
 [[ "$VLEN" =~ ^[0-9]+$ ]] && (( VLEN >= 32 && (VLEN & (VLEN - 1)) == 0 )) ||
     { echo "--vlen: VLEN in bits, a power of two >= 32, e.g. 128" >&2; exit 1; }
 CFG=${CFG:-VLEN$VLEN}
@@ -151,7 +160,7 @@ setup_env
 
 TREE=$WORK_DIR/$CFG
 {
-    echo "config:   $CFG (ANT-V: CPU=cv32e20 RV32VX=1 VLEN=$VLEN)"
+    echo "config:   $CFG (ANT-V: CPU=cv32e20 RV32VX=1 VLEN=$VLEN DOUBLE_IF=$DIF)"
     echo "LMUL=\"$LMUL\" NTT=${NTT:-default (rvv_ntt.h)} N=\"$N\" BENCHES=\"$BENCHES\" REPS=$REPS"
     echo "repo:     $(git -C "$REPO" rev-parse HEAD) + uncommitted changes (sha256 of diff: $(git -C "$REPO" diff HEAD | sha256sum | cut -c1-12))"
 } >"$RESULTS_DIR/config.txt"
@@ -161,7 +170,7 @@ log "results: $RESULTS_DIR"
 # ---- 1. hardware -------------------------------------------------------------
 log "$CFG: syncing $TREE, generating hardware (Verilator model: rebuilt only if needed)"
 if ! with_tree_lock "$TREE" prepare_tree "$TREE" 1 "$VLEN" \
-        "$RESULTS_DIR/hw_build.log" "$REBUILD_HW"; then
+        "$RESULTS_DIR/hw_build.log" "$REBUILD_HW" "$DIF"; then
     log "$CFG: FAILED hardware build, see $RESULTS_DIR/hw_build.log"
     exit 1
 fi

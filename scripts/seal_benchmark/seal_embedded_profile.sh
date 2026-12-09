@@ -129,7 +129,7 @@ STATUS_FILE=$RUN_DIR/status.txt
 setup_env
 
 TREE=$WORK_DIR/CVE2
-read -r RV32VX VLEN <<<"$(config_params CVE2)"
+read -r RV32VX VLEN _ <<<"$(config_params CVE2)"
 log "SEAL-Embedded scalar profile: N=\"$NS\" versions=\"$VERSIONS\" verify=$VERIFY JOBS=$JOBS"
 log "logs: $RUN_DIR"
 
