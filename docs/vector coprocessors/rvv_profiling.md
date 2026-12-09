@@ -1,6 +1,6 @@
 # SEAL-embedded — RVV Profiling
 
-The goal is to **vectorize** the computation-heavy arithmetic kernels with RISC-V Vector (RVV) instructions, executed by the **ANT-V** core (cve2 with a vector extension).
+The goal is to **vectorize** the computation-heavy arithmetic kernels of SEAL emebedded encryption with RISC-V Vector (RVV) instructions. The RVV instructions are executed by **ANT-V** core (cve2 with a vector extension).
 This page reports the performance of the **vector (RVV) implementation** of SEAL-Embedded's CKKS encryption on **ANT-V**, compared with the **scalar** library on the cve2 (CV32E20) core, for two ANT-V configurations (VLEN2048, VLEN4096) and three register-grouping settings (LMUL = 1, 2, 4).
 
 > **Values.** The tables below keep the structure of the previous measurement campaign; their values will be filled in once the X-HEEP + ANT-V system is benchmarked.
