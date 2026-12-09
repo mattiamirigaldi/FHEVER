@@ -395,8 +395,13 @@ endif()
 # and expands memcpy/strlen/... inline with vector instructions, some of which
 # ANT-V does not implement (vid, vrgather, vle8ff, vfirst) or only partly (SEW 8).
 # Vector code is written explicitly (inline asm), so keep compiler-generated code scalar.
+# -mstringop-strategy exists only from GCC 14; GCC 13 does not expand string
+# operations with vector instructions, so it does not need it.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^rv(32|64)[a-uw-z]*v|_zve")
-  set(COMPILER_LINKER_FLAGS "${COMPILER_LINKER_FLAGS} -fno-tree-vectorize -mstringop-strategy=scalar")
+  set(COMPILER_LINKER_FLAGS "${COMPILER_LINKER_FLAGS} -fno-tree-vectorize")
+  if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 14)
+    set(COMPILER_LINKER_FLAGS "${COMPILER_LINKER_FLAGS} -mstringop-strategy=scalar")
+  endif()
 endif()
 set(CMAKE_C_FLAGS ${COMPILER_LINKER_FLAGS})
 set(CMAKE_CXX_FLAGS ${COMPILER_LINKER_FLAGS})

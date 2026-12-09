@@ -3,15 +3,11 @@
 # Vectorized SEAL-Embedded encryption on X-HEEP + ANT-V, in Verilator:
 # the whole encryption (symmetric and asymmetric) and all its sub-kernels,
 # vector (RVV) against the scalar library, for ONE ANT-V configuration.
-# Scalar and vector code run in the same firmware on the same core: the
-# scalar columns are the library on ANT-V's scalar (cve2) pipeline.
 #
-#   1. syncs the repository to the configuration's work tree
-#      (build/seal_bench_work/<CFG>), generates the hardware and builds the
+#   1. Generates the hardware and builds the
 #      Verilator model (reused if already built for the same configuration),
-#   2. builds one firmware per (benchmark, N, LMUL) and runs them as parallel
-#      simulations (at most JOBS at a time, shared with every other benchmark
-#      script running on the machine),
+#   2. Builds one firmware per (benchmark, N, LMUL) and runs them as parallel
+#      simulations (at most JOBS at a time).
 #   3. writes REPORT.md (results tables) in the results folder.
 #
 # Usage:
