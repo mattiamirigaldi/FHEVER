@@ -1,8 +1,15 @@
 /**
  * @file ntt_common.c
- * @brief Helpers shared by the KL NTT variants: Shoup table, vector copy.
+ * @brief Helpers shared by the KL NTT variants: Shoup table, vector copy,
+ *        periodic twiddle patterns.
  */
 #include "rvv.h"
+
+/* Periodic twiddle patterns of kl_reuse and kl_lazy (stages with m < VL). */
+static ZZ s_pat_w[RVV_MAX_VLMAX];
+static ZZ s_pat_ws[RVV_MAX_VLMAX];
+
+size_t rvv_ntt_pattern_static_bytes(void) { return sizeof(s_pat_w) + sizeof(s_pat_ws); }
 
 void rvv_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mod)
 {
@@ -57,4 +64,24 @@ void rvv_ntt_copy(ZZ *dst, const ZZ *src, size_t n)
         dst += vl;
         n -= vl;
     }
+}
+
+/* pat[k] = src[k mod m] for k < len: copy the m values, then double the
+   filled prefix (m, 2m, 4m, ... words) with unit-stride loads and stores.
+   This replaces vid + vand + vrgather, which ANT-V does not implement. */
+static void periodic_fill(ZZ *pat, const ZZ *src, size_t m, size_t len)
+{
+    rvv_ntt_copy(pat, src, m);
+    for (size_t p = m; p < len; p <<= 1) rvv_ntt_copy(pat + p, pat, p);
+}
+
+void rvv_ntt_periodic_twiddles(const ZZ *w, const ZZ *ws, size_t m, size_t len, const ZZ **w_pat,
+                               const ZZ **ws_pat)
+{
+    /* m and len are powers of two, m < len */
+    se_assert(m < len && len <= RVV_MAX_VLMAX && (m & (m - 1)) == 0 && (len & (len - 1)) == 0);
+    periodic_fill(s_pat_w, w, m, len);
+    periodic_fill(s_pat_ws, ws, m, len);
+    *w_pat  = s_pat_w;
+    *ws_pat = s_pat_ws;
 }

@@ -64,7 +64,11 @@ static unsigned vlen;
  * ------------------------------------------------------------------------- */
 static volatile uint32_t trap_count, trap_insn;
 
-INTERRUPT_HANDLER_ABI void handler_exception(void)
+/* Compiled without V: with -march=..._zve32x, GCC 15 makes an interrupt
+ * handler save all vector registers (csrr vlenb, vs1r.v), which ANT-V does not
+ * implement, so the first illegal instruction would trap again in the handler,
+ * recursively, until the stack leaves memory. */
+INTERRUPT_HANDLER_ABI __attribute__((target("arch=rv32imc_zicsr"))) void handler_exception(void)
 {
     uint32_t mcause, mepc;
     CSR_READ(CSR_REG_MCAUSE, &mcause);
@@ -252,8 +256,17 @@ static size_t vlmax_of(int sew, int lmul) { return (size_t)vlen / sew * lmul; }
     _(VMINU_VX,      "vminu.vx",      1, "vminu.vx      v24, v8, %[x]", X_BIG, MINU(a, x))    \
     _(VAND_VX,       "vand.vx",       1, "vand.vx       v24, v8, %[x]", 0x3F,  a & x)         \
     _(VSRL_VI,       "vsrl.vi",       1, "vsrl.vi       v24, v8, 31",   0,     a >> 31)       \
-    _(VID_V,         "vid.v",         1, "vid.v         v24",           0,     i)             \
-    _(VRGATHER_VV,   "vrgather.vv",   1, "vrgather.vv   v24, v8, v16",  0,     b < vlmax ? A[b] : 0) \
+    _(VSRL_VV,       "vsrl.vv",       0, "vsrl.vv       v24, v8, v16",  0,     a >> (b & 31)) \
+    _(VSRL_VX,       "vsrl.vx",       0, "vsrl.vx       v24, v8, %[x]", 45,    a >> (x & 31)) \
+    _(VSLL_VV,       "vsll.vv",       0, "vsll.vv       v24, v8, v16",  0,     a << (b & 31)) \
+    _(VSLL_VX,       "vsll.vx",       0, "vsll.vx       v24, v8, %[x]", 13,    a << (x & 31)) \
+    _(VSLL_VI,       "vsll.vi",       0, "vsll.vi       v24, v8, 7",    0,     a << 7)        \
+    _(VSRA_VV,       "vsra.vv",       0, "vsra.vv       v24, v8, v16",  0,     (uint32_t)((int32_t)a >> (b & 31))) \
+    _(VSRA_VX,       "vsra.vx",       0, "vsra.vx       v24, v8, %[x]", 7,     (uint32_t)((int32_t)a >> (x & 31))) \
+    _(VSRA_VI,       "vsra.vi",       0, "vsra.vi       v24, v8, 31",   0,     (uint32_t)((int32_t)a >> 31)) \
+    _(VRSUB_VI_NEG,  "vrsub.vi -3",   0, "vrsub.vi      v24, v8, -3",   0,     (uint32_t)-3 - a) \
+    _(VID_V,         "vid.v",         0, "vid.v         v24",           0,     i)             \
+    _(VRGATHER_VV,   "vrgather.vv",   0, "vrgather.vv   v24, v8, v16",  0,     b < vlmax ? A[b] : 0) \
     _(VADD_VI,       "vadd.vi",       0, "vadd.vi       v24, v8, -7",   0,     a - 7u)        \
     _(VAND_VV,       "vand.vv",       0, "vand.vv       v24, v8, v16",  0,     a & b)         \
     _(VAND_VI,       "vand.vi",       0, "vand.vi       v24, v8, 13",   0,     a & 13u)       \

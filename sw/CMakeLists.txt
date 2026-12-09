@@ -391,6 +391,13 @@ else()
     -DportasmHANDLE_INTERRUPT=vSystemIrqHandler\
   ")
 endif()
+# With a vector ISA (e.g. rv32imczve32x_zicsr) GCC auto-vectorizes plain C code
+# and expands memcpy/strlen/... inline with vector instructions, some of which
+# ANT-V does not implement (vid, vrgather, vle8ff, vfirst) or only partly (SEW 8).
+# Vector code is written explicitly (inline asm), so keep compiler-generated code scalar.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^rv(32|64)[a-uw-z]*v|_zve")
+  set(COMPILER_LINKER_FLAGS "${COMPILER_LINKER_FLAGS} -fno-tree-vectorize -mstringop-strategy=scalar")
+endif()
 set(CMAKE_C_FLAGS ${COMPILER_LINKER_FLAGS})
 set(CMAKE_CXX_FLAGS ${COMPILER_LINKER_FLAGS})
 

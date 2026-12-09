@@ -27,6 +27,7 @@ module cve2_cs_registers #(
   parameter int unsigned      VLEN              = 0,
   // Default initialization value for VRF base address (in case we do not want it to be all 0s)
   parameter logic [31:0]      VRF_START_ADDR    = 32'h00020000,
+  parameter bit               VRFDynamic        = 0,
   parameter bit               RV32E             = 0,
   parameter cve2_pkg::rv32m_e RV32M             = cve2_pkg::RV32MFast,
   parameter cve2_pkg::rv32b_e RV32B             = cve2_pkg::RV32BNone
@@ -85,6 +86,8 @@ module cve2_cs_registers #(
 
   // Custom RV32VCX CSRs
   output logic [31:0]          csr_vrfaddr_o, 
+  input  logic [31:0]          csr_vl_i,              // RVV vl (read-only CSR)
+  input  logic [31:0]          csr_vtype_i,           // RVV vtype (read-only CSR)
 
   input  logic [31:0]          pc_if_i,
   input  logic [31:0]          pc_id_i,
@@ -412,6 +415,20 @@ import cve2_pkg::*;
       end
 
       
+      // RVV read-only CSRs (writes are illegal: address[11:10] = 2'b11)
+      CSR_VL: begin
+        csr_rdata_int = csr_vl_i;
+        illegal_csr   = ~RV32VX;
+      end
+      CSR_VTYPE: begin
+        csr_rdata_int = csr_vtype_i;
+        illegal_csr   = ~RV32VX;
+      end
+      CSR_VLENB: begin
+        csr_rdata_int = 32'(VLEN / 8);
+        illegal_csr   = ~RV32VX;
+      end
+
       CSR_VRFADDR: begin
         if (RV32VX) begin
           csr_rdata_int = vrfaddr_q;
@@ -790,7 +807,7 @@ import cve2_pkg::*;
   // Custom RV32VX CSRs
   // ------------------
   // Start address of the VRF
-  if (RV32VX) begin
+  if (RV32VX && VRFDynamic) begin
     assign csr_vrfaddr_o = vrfaddr_q;
   end else begin
     assign csr_vrfaddr_o = '0;
@@ -970,7 +987,7 @@ import cve2_pkg::*;
   //------------
   // RV32VX CSRs
   //------------
-  if (RV32VX) begin : gen_rv32vx_csrs
+  if (RV32VX && VRFDynamic) begin : gen_rv32vx_csrs
     cve2_csr #(
       .Width     (32),
       .ShadowCopy(1'b0),
@@ -983,6 +1000,8 @@ import cve2_pkg::*;
       .rd_data_o (vrfaddr_q),
       .rd_error_o()
     );
+  end else begin : gen_rv32vx_csrs_disabled
+    assign vrfaddr_q = '0;
   end
 
   // MSTACK

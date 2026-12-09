@@ -80,6 +80,8 @@ module cve2_alu #(
       
       // MinMax OPs (RV32B Ops)
       ALU_MIN,  ALU_MINU,
+      //ALU_LE, ALU_LEU,
+      ALU_GT, ALU_GTU,
       ALU_MAX,  ALU_MAXU: adder_op_b_negate = 1'b1;
 
       // Address Calculation OPs (RV32B Ops)
@@ -147,11 +149,12 @@ module cve2_alu #(
     unique case (operator_i)
       ALU_GE,
       ALU_LT,
+      //ALU_LE,
+      ALU_GT,
       ALU_SLT,
       // RV32B only
       ALU_MIN,
       ALU_MAX: cmp_signed = 1'b1;
-
       default: cmp_signed = 1'b0;
     endcase
   end
@@ -250,6 +253,8 @@ module cve2_alu #(
       ALU_NE:             cmp_result[0] = ~is_equal;
       ALU_GE,   ALU_GEU,
       ALU_MAX,  ALU_MAXU: cmp_result = is_greater_equal; // RV32B only
+      //ALU_LE,   ALU_LEU:  cmp_result[0] = ~is_greater_equal[0] || is_equal; // RV32VX 32-bit only
+      ALU_GT,   ALU_GTU:  cmp_result[0] = is_greater_equal[0] && ~is_equal; // RV32VX only
       ALU_LT,   ALU_LTU,
       ALU_MIN,  ALU_MINU, //RV32B only
       ALU_SLT,  ALU_SLTU: cmp_result = ~is_greater_equal;
@@ -371,7 +376,9 @@ module cve2_alu #(
     if (bfp_op) begin
       shift_amt[4:0] = bfp_off;  // length field of bfp control word
     end else begin
-      shift_amt[4:0] = instr_first_cycle_i ?
+      // vector shifts (one element per cycle, past the instruction's first cycle) are plain
+      // single-cycle shifts: the complement is only for the multi-cycle rotates/funnel shifts
+      shift_amt[4:0] = (instr_first_cycle_i || (RV32VX && vec_instr_i)) ?
           (operand_b_i[5] && shift_funnel ? shift_amt_compl[4:0] : operand_b_i[4:0]) :
           (operand_b_i[5] && shift_funnel ? operand_b_i[4:0] : shift_amt_compl[4:0]);
     end
@@ -1435,8 +1442,8 @@ module cve2_alu #(
       ALU_SH3ADD,
       // Vector operations TODO: maybe no need to use flag here??
       ALU_MOVE,
-      ALU_MAC, 
-      //ALU_NMSAC, ALU_MADD, ALU_NMSUB,
+      ALU_MAC,
+      //ALU_NMSAC,ALU_MADD, ALU_NMSUB,
       ALU_SLIDE : result_o = adder_result;
 
       // Shift Operations
@@ -1454,6 +1461,8 @@ module cve2_alu #(
       // Comparison Operations
       ALU_EQ,   ALU_NE,
       ALU_GE,   ALU_GEU,
+      //ALU_LE,   ALU_LEU,
+      ALU_GT,   ALU_GTU,
       ALU_LT,   ALU_LTU,
       ALU_SLT,  ALU_SLTU: result_o = {31'h0,cmp_result[0]};
 

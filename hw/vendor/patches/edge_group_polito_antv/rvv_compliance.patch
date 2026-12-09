@@ -1,0 +1,522 @@
+RVV compliance fixes for ANT-V (fg/dev-double-if), for the SEAL-Embedded kernels.
+
+- vsub.vv/.vx (and xvsub): vd = vs2 - vs1 / vs2 - rs1 (was reversed). The
+  decoder raises vswap_ops for vsub and the shifts; cve2_id_stage swaps the
+  ALU operands, since vs2 is on operand b.
+- .vi arithmetic, logic and compares: simm5 sign-extended (IMM_A_V), as RVV;
+  slides, vsetivli and shifts keep the zero-extended uimm5.
+- vsetvl(i) rd, x0 (rd != x0): vl = VLMAX (AVL forced to ~0).
+- vrsub.vx/.vi: new (rs1 - vs2 / simm5 - vs2, no operand swap).
+- vsll/vsrl/vsra .vv/.vx/.vi: new, SEW = 32 only (other SEW: illegal, like
+  the dot products). The ALU now takes the shift amount from operand b on
+  every cycle of a vector instruction (the complement is for rotates).
+- vsetvl: legal (vtype from rs2); reserved encodings stay illegal.
+- csrr vl (0xC20), vtype (0xC21), vlenb (0xC22): read-only CSRs.
+
+Works with the single and the double VRF interface: none of these
+instructions needs a new VRF access pattern.
+
+diff -u a/rtl/cve2_alu.sv b/rtl/cve2_alu.sv
+--- a/rtl/cve2_alu.sv
++++ b/rtl/cve2_alu.sv
+@@ -376,7 +376,9 @@
+     if (bfp_op) begin
+       shift_amt[4:0] = bfp_off;  // length field of bfp control word
+     end else begin
+-      shift_amt[4:0] = instr_first_cycle_i ?
++      // vector shifts (one element per cycle, past the instruction's first cycle) are plain
++      // single-cycle shifts: the complement is only for the multi-cycle rotates/funnel shifts
++      shift_amt[4:0] = (instr_first_cycle_i || (RV32VX && vec_instr_i)) ?
+           (operand_b_i[5] && shift_funnel ? shift_amt_compl[4:0] : operand_b_i[4:0]) :
+           (operand_b_i[5] && shift_funnel ? operand_b_i[4:0] : shift_amt_compl[4:0]);
+     end
+diff -u a/rtl/cve2_core.sv b/rtl/cve2_core.sv
+--- a/rtl/cve2_core.sv
++++ b/rtl/cve2_core.sv
+@@ -306,6 +306,7 @@
+   vsew_e vsew_q;
+   //vlmul_e vlmul_q;
+   logic [31:0] vl_q, vl_d;
++  logic [31:0] vtype_q;  // vtype CSR, read with csrr
+   logic illegal_vec_csr_insn;
+   // EEW/EMUL
+   logic [2:0] vmem_ops_eew;
+@@ -1479,6 +1480,8 @@
+ 
+     // RV32VX related CSRs
+     .csr_vrfaddr_o (csr_vrf_addr_start),
++    .csr_vl_i      (vl_q),
++    .csr_vtype_i   (vtype_q),
+ 
+     .pc_if_i(pc_if),
+     .pc_id_i(pc_id),
+@@ -1531,6 +1534,7 @@
+       .vsew_o (vsew_q),
+       .vlmul_o (),//(vlmul_q),
+       .vl_o   (vl_q),
++      .vtype_o(vtype_q),
+       .illegal_vec_csr_insn_o(illegal_vec_csr_insn)
+     );
+   end else begin : gen_no_csr_vec
+@@ -1541,6 +1545,7 @@
+     assign vsew_q = vsew_e'(0);
+     //assign vlmul_q = 2'b0;
+     assign vl_q = 32'b0;
++    assign vtype_q = 32'b0;
+     assign illegal_vec_csr_insn = 1'b0;
+   end
+ 
+diff -u a/rtl/cve2_cs_registers.sv b/rtl/cve2_cs_registers.sv
+--- a/rtl/cve2_cs_registers.sv
++++ b/rtl/cve2_cs_registers.sv
+@@ -86,6 +86,8 @@
+ 
+   // Custom RV32VCX CSRs
+   output logic [31:0]          csr_vrfaddr_o, 
++  input  logic [31:0]          csr_vl_i,              // RVV vl (read-only CSR)
++  input  logic [31:0]          csr_vtype_i,           // RVV vtype (read-only CSR)
+ 
+   input  logic [31:0]          pc_if_i,
+   input  logic [31:0]          pc_id_i,
+@@ -413,6 +415,20 @@
+       end
+ 
+       
++      // RVV read-only CSRs (writes are illegal: address[11:10] = 2'b11)
++      CSR_VL: begin
++        csr_rdata_int = csr_vl_i;
++        illegal_csr   = ~RV32VX;
++      end
++      CSR_VTYPE: begin
++        csr_rdata_int = csr_vtype_i;
++        illegal_csr   = ~RV32VX;
++      end
++      CSR_VLENB: begin
++        csr_rdata_int = 32'(VLEN / 8);
++        illegal_csr   = ~RV32VX;
++      end
++
+       CSR_VRFADDR: begin
+         if (RV32VX) begin
+           csr_rdata_int = vrfaddr_q;
+diff -u a/rtl/cve2_cs_registers_vec.sv b/rtl/cve2_cs_registers_vec.sv
+--- a/rtl/cve2_cs_registers_vec.sv
++++ b/rtl/cve2_cs_registers_vec.sv
+@@ -43,6 +43,7 @@
+   output vsew_e              vsew_o,
+   output vlmul_e             vlmul_o,
+   output logic [31:0]        vl_o,
++  output logic [31:0]        vtype_o,  // vtype CSR: vill, vma, vta, vsew, vlmul
+   output logic               illegal_vec_csr_insn_o
+ 
+ );
+@@ -307,6 +308,7 @@
+   assign vsew_o   = vsew_q;
+   assign vlmul_o  = vlmul_q;
+   assign vl_o     = vl_q;
++  assign vtype_o  = {vill_q, 23'b0, vma_vta_q, vsew_q, vlmul_q};
+   assign vrf_vl_o = vl_d;
+ 
+ 
+diff -u a/rtl/cve2_decoder.sv b/rtl/cve2_decoder.sv
+--- a/rtl/cve2_decoder.sv
++++ b/rtl/cve2_decoder.sv
+@@ -113,6 +113,10 @@
+   output logic [31:0]           imm_vcfg_o,            // immediate for vector configuration
+   output logic                  vl_max_o,              // set vl to VLMAX
+   output logic                  vl_keep_o,             // keep current value of vl
++  // vsub and the shifts compute vs2 op vs1/rs1/imm: their ALU operands are swapped
++  output logic                  vswap_ops_o,
++  // legal only with SEW = 32 (vector shifts: the shifter is not fracturable)
++  output logic                  vsew32_only_o,
+   // LSU
+   output logic                  unit_stride_o,         // 1 - unit strided, 0 - constant strided
+   output logic [2:0]            vmem_ops_eew_o,         // vector memory operation width
+@@ -289,6 +293,7 @@
+     is_slide_up_o         = 1'b0;
+     vmacc_vx_o            = 1'b0;
+     dotp_o                = '0;
++    vsew32_only_o         = 1'b0;
+     vx_instr_o            = 1'b0;
+     opcode                = opcode_e'(instr[6:0]);
+ 
+@@ -804,8 +809,8 @@
+               end else if (instr_rs1 == '0 && instr_rd == '0) begin
+                 vl_keep_o = 1'b1;
+               end
+-              if (instr[31]!= 0 && instr[31:30]!=2'b11 && instr_alu[31:25]==7'b1000000) begin
+-                // Illegal instr
++              if (instr[31:30]==2'b10 && instr[31:25]!=7'b1000000) begin
++                // vsetvl: reserved encoding (vtype comes from rs2)
+                 illegal_insn = 1'b1;
+               end
+               // TODO: is it not missing an illegal_insn case?
+@@ -839,6 +844,30 @@
+                 vrf_we_o = 1'b1;
+                 vrf_sel_operation_o = 4'b1010;
+               end
++              {6'b00_0011, 3'b100},          // vrsub.vx
++              {6'b00_0011, 3'b011}: begin    // vrsub.vi
++                vrf_we_o = 1'b1;
++                vrf_sel_operation_o = 4'b1010;
++              end
++              // Shifts, SEW = 32 only
++              {6'b10_0101, 3'b000},          // vsll.vv
++              {6'b10_1000, 3'b000},          // vsrl.vv
++              {6'b10_1001, 3'b000}: begin    // vsra.vv
++                vrf_we_o = 1'b1;
++                vrf_sel_operation_o = 4'b1011;
++                vrf_mult_ops_o = 1'b1;
++                vsew32_only_o = 1'b1;
++              end
++              {6'b10_0101, 3'b100},          // vsll.vx
++              {6'b10_0101, 3'b011},          // vsll.vi
++              {6'b10_1000, 3'b100},          // vsrl.vx
++              {6'b10_1000, 3'b011},          // vsrl.vi
++              {6'b10_1001, 3'b100},          // vsra.vx
++              {6'b10_1001, 3'b011}: begin    // vsra.vi
++                vrf_we_o = 1'b1;
++                vrf_sel_operation_o = 4'b1010;
++                vsew32_only_o = 1'b1;
++              end
+               {6'b10_0101, 3'b010}: begin    // vmul.vv
+                 vrf_we_o = 1'b1;
+                 vrf_sel_operation_o = 4'b1011;
+@@ -1583,6 +1612,7 @@
+ 
+     imm_a_mux_sel_o    = IMM_A_ZERO;
+     imm_b_mux_sel_o    = IMM_B_I;
++    vswap_ops_o        = 1'b0;
+ 
+     opcode_alu         = opcode_e'(instr_alu[6:0]);
+ 
+@@ -2151,17 +2181,53 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o = ALU_ADD;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+-              {6'b00_0010, 3'b000}: begin    // vsub.vv
++              {6'b00_0010, 3'b000}: begin    // vsub.vv: vs2 - vs1
+                 //alu_op_a_mux_sel_o = OP_A_VREG;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o = ALU_SUB;
++                vswap_ops_o    = 1'b1;
+               end
+-              {6'b00_0010, 3'b100}: begin    // vsub.vx
++              {6'b00_0010, 3'b100}: begin    // vsub.vx: vs2 - rs1
+                 alu_op_a_mux_sel_o = OP_A_REG_A;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o = ALU_SUB;
++                vswap_ops_o    = 1'b1;
++              end
++              {6'b00_0011, 3'b100}: begin    // vrsub.vx: rs1 - vs2
++                alu_op_a_mux_sel_o = OP_A_REG_A;
++                alu_operator_o = ALU_SUB;
++              end
++              {6'b00_0011, 3'b011}: begin    // vrsub.vi: simm5 - vs2
++                alu_op_a_mux_sel_o = OP_A_IMM;
++                imm_a_mux_sel_o    = IMM_A_V;
++                alu_operator_o = ALU_SUB;
++              end
++              // SHIFTS (SEW = 32): vs2 shifted by vs1/rs1/uimm5[4:0]
++              {6'b10_0101, 3'b000},          // vsll.vv
++              {6'b10_1000, 3'b000},          // vsrl.vv
++              {6'b10_1001, 3'b000}: begin    // vsra.vv
++                alu_operator_o = (instr_alu[31:26] == 6'b10_0101) ? ALU_SLL :
++                                 (instr_alu[31:26] == 6'b10_1000) ? ALU_SRL : ALU_SRA;
++                vswap_ops_o    = 1'b1;
++              end
++              {6'b10_0101, 3'b100},          // vsll.vx
++              {6'b10_1000, 3'b100},          // vsrl.vx
++              {6'b10_1001, 3'b100}: begin    // vsra.vx
++                alu_op_a_mux_sel_o = OP_A_REG_A;
++                alu_operator_o = (instr_alu[31:26] == 6'b10_0101) ? ALU_SLL :
++                                 (instr_alu[31:26] == 6'b10_1000) ? ALU_SRL : ALU_SRA;
++                vswap_ops_o    = 1'b1;
++              end
++              {6'b10_0101, 3'b011},          // vsll.vi
++              {6'b10_1000, 3'b011},          // vsrl.vi
++              {6'b10_1001, 3'b011}: begin    // vsra.vi
++                alu_op_a_mux_sel_o = OP_A_IMM;
++                imm_a_mux_sel_o    = IMM_A_Z;  // uimm5
++                alu_operator_o = (instr_alu[31:26] == 6'b10_0101) ? ALU_SLL :
++                                 (instr_alu[31:26] == 6'b10_1000) ? ALU_SRL : ALU_SRA;
++                vswap_ops_o    = 1'b1;
+               end
+               // LOGICAL
+               {6'b00_1001, 3'b000}: begin    // vand.vv
+@@ -2178,7 +2244,7 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o     = ALU_AND;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b00_1010, 3'b000}: begin    // vor.vv
+                 //alu_op_a_mux_sel_o = OP_A_VREG;
+@@ -2194,7 +2260,7 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o     = ALU_OR;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b00_1011, 3'b000}: begin    // vxor.vv
+                 //alu_op_a_mux_sel_o = OP_A_VREG;
+@@ -2210,7 +2276,7 @@
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+                 //alu_op_b_mux_sel_o = OP_B_VREG;
+                 alu_operator_o     = ALU_XOR;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               // Comparison
+               {6'b01_1000, 3'b000}: begin // vmseq.vv
+@@ -2223,7 +2289,7 @@
+               {6'b01_1000, 3'b011}: begin // vmseq.vi
+                 alu_operator_o = ALU_EQ;
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b01_1001, 3'b000}: begin // vmsne.vv
+                 alu_operator_o = ALU_NE;
+@@ -2235,7 +2301,7 @@
+               {6'b01_1001, 3'b011}: begin // vmsne.vi
+                 alu_operator_o = ALU_NE;
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b01_1011, 3'b000}: begin // vmslt.vv
+                 alu_operator_o = ALU_GT;
+@@ -2262,7 +2328,7 @@
+               {6'b01_1101, 3'b011}: begin // vmsle.vi
+                 alu_operator_o = ALU_GE;
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b01_1100, 3'b000}: begin // vmsleu.vv
+                 alu_operator_o = ALU_GEU;
+@@ -2274,7 +2340,7 @@
+               {6'b01_1100, 3'b011}: begin // vmsleu.vi
+                 alu_operator_o = ALU_GEU;
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b01_1111, 3'b100}: begin // vmsgt.vx
+                 alu_operator_o = ALU_SLT;
+@@ -2283,7 +2349,7 @@
+               {6'b01_1111, 3'b011}: begin // vmsgt.vi
+                 alu_operator_o = ALU_SLT;
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               {6'b01_1110, 3'b100}: begin // vmsgtu.vx
+                 alu_operator_o = ALU_SLTU;
+@@ -2292,7 +2358,7 @@
+               {6'b01_1110, 3'b011}: begin // vmsgtu.vi
+                 alu_operator_o     = ALU_SLTU;
+                 alu_op_a_mux_sel_o = OP_A_IMM;
+-                imm_a_mux_sel_o    = IMM_A_Z;
++                imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+               end
+               // MAX
+               {6'b00_0100, 3'b000}: begin    // vminu.vv
+@@ -2484,14 +2550,16 @@
+             {6'b00_0000, 3'b011}: begin    // xvadd.vi
+               alu_op_a_mux_sel_o = OP_A_IMM;
+               alu_operator_o = ALU_ADD;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+-            {6'b00_0010, 3'b000}: begin    // xvsub.vv
++            {6'b00_0010, 3'b000}: begin    // xvsub.vv: vs2 - vs1
+               alu_operator_o = ALU_SUB;
++              vswap_ops_o    = 1'b1;
+             end
+-            {6'b00_0010, 3'b100}: begin    // xvsub.vx
++            {6'b00_0010, 3'b100}: begin    // xvsub.vx: vs2 - rs1
+               alu_op_a_mux_sel_o = OP_A_REG_A;
+               alu_operator_o = ALU_SUB;
++              vswap_ops_o    = 1'b1;
+             end
+             // LOGICAL
+             {6'b00_1001, 3'b000}: begin    // xvand.vv
+@@ -2505,7 +2573,7 @@
+             {6'b00_1001, 3'b011}: begin    // xvand.vi
+               alu_op_a_mux_sel_o = OP_A_IMM;
+               alu_operator_o     = ALU_AND;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             {6'b00_1010, 3'b000}: begin    // xvor.vv
+               alu_operator_o     = ALU_OR;
+@@ -2517,7 +2585,7 @@
+             {6'b00_1010, 3'b011}: begin    // xvor.vi
+               alu_op_a_mux_sel_o = OP_A_IMM;
+               alu_operator_o     = ALU_OR;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             {6'b00_1011, 3'b000}: begin    // xvxor.vv
+               alu_operator_o     = ALU_XOR;
+@@ -2529,7 +2597,7 @@
+             {6'b00_1011, 3'b011}: begin    // xvxor.vi
+               alu_op_a_mux_sel_o = OP_A_IMM;
+               alu_operator_o     = ALU_XOR;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             // Comparison
+             {6'b01_1000, 3'b000}: begin // xvmseq.vv
+@@ -2542,7 +2610,7 @@
+             {6'b01_1000, 3'b011}: begin // xvmseq.vi
+               alu_operator_o = ALU_EQ;
+               alu_op_a_mux_sel_o = OP_A_IMM;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             {6'b01_1001, 3'b000}: begin // xvmsne.vv
+               alu_operator_o = ALU_NE;
+@@ -2554,7 +2622,7 @@
+             {6'b01_1001, 3'b011}: begin // xvmsne.vi
+               alu_operator_o = ALU_NE;
+               alu_op_a_mux_sel_o = OP_A_IMM;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             {6'b01_1011, 3'b000}: begin // xvmslt.vv
+               alu_operator_o = ALU_GT;
+@@ -2581,7 +2649,7 @@
+             {6'b01_1101, 3'b011}: begin // xvmsle.vi
+               alu_operator_o = ALU_GE;
+               alu_op_a_mux_sel_o = OP_A_IMM;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             {6'b01_1100, 3'b000}: begin // xvmsleu.vv
+               alu_operator_o = ALU_GEU;
+@@ -2593,7 +2661,7 @@
+             {6'b01_1100, 3'b011}: begin // xvmsleu.vi
+               alu_operator_o = ALU_GEU;
+               alu_op_a_mux_sel_o = OP_A_IMM;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             {6'b01_1111, 3'b100}: begin // xvmsgt.vx
+               alu_operator_o = ALU_SLT;
+@@ -2602,7 +2670,7 @@
+             {6'b01_1111, 3'b011}: begin // xvmsgt.vi
+               alu_operator_o = ALU_SLT;
+               alu_op_a_mux_sel_o = OP_A_IMM;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             {6'b01_1110, 3'b100}: begin // xvmsgtu.vx
+               alu_operator_o = ALU_SLTU;
+@@ -2611,7 +2679,7 @@
+             {6'b01_1110, 3'b011}: begin // xvmsgtu.vi
+               alu_operator_o     = ALU_SLTU;
+               alu_op_a_mux_sel_o = OP_A_IMM;
+-              imm_a_mux_sel_o    = IMM_A_Z;
++              imm_a_mux_sel_o    = IMM_A_V;  // simm5, sign-extended
+             end
+             // MAX
+             {6'b00_0100, 3'b000}: begin    // xvminu.vv
+diff -u a/rtl/cve2_id_stage.sv b/rtl/cve2_id_stage.sv
+--- a/rtl/cve2_id_stage.sv
++++ b/rtl/cve2_id_stage.sv
+@@ -220,6 +220,9 @@
+   logic        illegal_insn_dec;
+   cve2_pkg::dotp_ctrl_t dotp_dec;
+   logic        illegal_dotp_sew;
++  logic        vswap_ops;        // vsub, shifts: swap the ALU operands (vs2 op vs1/rs1/imm)
++  logic        vsew32_only;      // vector shifts: legal only with SEW = 32
++  logic        illegal_vec_sew;  // dot product or shift with SEW != 32
+   logic        ebrk_insn;
+   logic        mret_insn_dec;
+   logic        dret_insn_dec;
+@@ -374,7 +377,7 @@
+     // Result Interface
+     assign x_result_ready_o = 1'b1;
+     if (RV32VX) begin
+-      assign illegal_insn_o = instr_valid_i & ((illegal_csr_insn_i | (x_issue_valid_o & x_issue_ready_i & ~x_issue_resp_i.accept)) | (vrf_req_o && illegal_vec_csr_insn_i) | illegal_dotp_sew);
++      assign illegal_insn_o = instr_valid_i & ((illegal_csr_insn_i | (x_issue_valid_o & x_issue_ready_i & ~x_issue_resp_i.accept)) | (vrf_req_o && illegal_vec_csr_insn_i) | illegal_vec_sew);
+       assign multicycle_done = lsu_req_dec ? lsu_resp_valid_i : (illegal_insn_dec ? coproc_done : (vrf_req_o ? vector_done_i : ex_valid_i));
+ 
+     end else begin
+@@ -409,7 +412,7 @@
+     assign unused_x_result_valid = x_result_valid_i;
+     assign unused_x_result       = x_result_i;
+     if (RV32VX) begin
+-      assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec | illegal_dotp_sew) | (vrf_req_o && illegal_vec_csr_insn_i);
++      assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec | illegal_vec_sew) | (vrf_req_o && illegal_vec_csr_insn_i);
+       assign multicycle_done = lsu_req_dec ? lsu_resp_valid_i : (vrf_req_o ? vector_done_i : ex_valid_i);
+     end else begin
+       assign illegal_insn_o = instr_valid_i & (illegal_csr_insn_i | illegal_insn_dec);  
+@@ -727,6 +730,8 @@
+     .imm_vcfg_o(imm_vcfg),              // immediate for vector configuration
+     .vl_max_o(vl_max_o),                // set vl to VLMAX
+     .vl_keep_o(vl_keep),              // keep current value of vl
++    .vswap_ops_o(vswap_ops),
++    .vsew32_only_o(vsew32_only),
+     // LSU
+     .unit_stride_o(unit_stride),
+     .vmem_ops_eew_o(vmem_ops_eew),     // element width for vector memory operations
+@@ -749,7 +754,9 @@
+       assign illegal_dotp_sew = 1'b0;
+       assign dotp_o           = '0;
+     end
+-    assign vrf_req_o = vrf_req & instr_executing & ~illegal_dotp_sew;
++    // the vector shifts use the 32-bit shifter: SEW = 32 only, as the dot products
++    assign illegal_vec_sew = illegal_dotp_sew | (vsew32_only && (vsew_i != VSEW_32));
++    assign vrf_req_o = vrf_req & instr_executing & ~illegal_vec_sew;
+     assign vrf_slide_op_o = vrf_slide_op & instr_executing;
+     assign is_slide_up_o = is_slide_up & instr_executing;
+     assign unit_stride_o = unit_stride & instr_executing;
+@@ -757,6 +764,7 @@
+     assign vmem_ops_eew_o = vmem_ops_eew & {3{instr_executing}};
+   end else begin
+     assign illegal_dotp_sew = 1'b0;
++    assign illegal_vec_sew  = 1'b0;
+     assign dotp_o    = '0;
+     assign vrf_req_o = 1'b0;
+     assign vrf_slide_op_o = 1'b0;
+@@ -900,8 +908,14 @@
+   assign csr_op_en_o             = csr_access_o & instr_executing & instr_id_done_o;
+ 
+   assign alu_operator_ex_o           = alu_operator;
+-  assign alu_operand_a_ex_o          = alu_operand_a;
+-  assign alu_operand_b_ex_o          = (slide_addr_req_i) ? slide_base_addr_i : alu_operand_b;
++  // vsub and the vector shifts compute vs2 op vs1/rs1/imm, but vs2 is on operand b and the ALU
++  // computes a op b: swap the operands. vsetvl(i) rd, x0 (rd != x0) sets vl = VLMAX: AVL = ~0.
++  logic vswap;
++  assign vswap = RV32VX & vswap_ops;
++  assign alu_operand_a_ex_o          = (RV32VX && vl_max_o) ? 32'hFFFF_FFFF :
++                                       vswap ? alu_operand_b : alu_operand_a;
++  assign alu_operand_b_ex_o          = (slide_addr_req_i) ? slide_base_addr_i :
++                                       vswap ? alu_operand_a : alu_operand_b;
+ 
+   assign mult_en_ex_o                = mult_en_id;
+   assign div_en_ex_o                 = div_en_id;
+diff -u a/rtl/cve2_pkg.sv b/rtl/cve2_pkg.sv
+--- a/rtl/cve2_pkg.sv
++++ b/rtl/cve2_pkg.sv
+@@ -495,6 +495,11 @@
+     // Custom CSRs encoding space R/W 0x800-0x8FF
+     CSR_VRFADDR       = 12'h8E0,
+ 
++    // RVV read-only CSRs
++    CSR_VL            = 12'hC20,
++    CSR_VTYPE         = 12'hC21,
++    CSR_VLENB         = 12'hC22,
++
+     // Machine Counter/Timers
+     CSR_MCOUNTINHIBIT  = 12'h320,
+     CSR_MHPMEVENT3     = 12'h323,
