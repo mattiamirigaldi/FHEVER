@@ -60,6 +60,7 @@ declare -A SELECT=(
     [add_mod]=BENCH_SEL_POLY_ADD_MOD
     [neg_mod]=BENCH_SEL_POLY_NEG_MOD
     [mul_mod]=BENCH_SEL_POLY_MUL_MOD
+    [mul_mod_shoup]=BENCH_SEL_POLY_MUL_SHOUP
     [ntt_shoup]=BENCH_SEL_NTT_SHOUP
     [ntt]=BENCH_SEL_NTT
     [ntt_ct]=BENCH_SEL_NTT_CT

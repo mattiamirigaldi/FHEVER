@@ -19,7 +19,7 @@ int main(void)
     const size_t n       = BENCH_N;
     const size_t nprimes = BENCH_NPRIMES ? BENCH_NPRIMES : bench_default_nprimes(n);
 
-    if (BENCH_SELECT & (BENCH_SEL_KERNELS | BENCH_SEL_NTT_VARIANTS))
+    if (BENCH_SELECT & (BENCH_SEL_KERNELS | BENCH_SEL_NTT_VARIANTS | BENCH_SEL_POLY_MUL_SHOUP))
         bench_kernels(n, nprimes, BENCH_SELECT);
     if (BENCH_SELECT & BENCH_SEL_ENCRYPT_SYM) bench_e2e_sym(n, nprimes);
     if (BENCH_SELECT & BENCH_SEL_ENCRYPT_ASYM) bench_e2e_asym(n, nprimes);

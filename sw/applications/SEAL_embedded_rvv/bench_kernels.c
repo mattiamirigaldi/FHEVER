@@ -71,6 +71,39 @@ static void case_mul_mod(size_t n, const Modulus *mod, ZZ *a, ZZ *a0, ZZ *b, ZZ 
     bench_report("kernel", "poly_mul_mod", n, &ms, &mr, ok ? BENCH_PASS : BENCH_FAIL);
 }
 
+#if (BENCH_SELECT & BENCH_SEL_POLY_MUL_SHOUP) /* compiled only when selected (code size) */
+/* w = w * x mod q with Shoup multiplication, w fixed (its table is computed
+   once): rows
+     mul_shoup_table               table of w, scalar vs RVV
+     poly_mul_mod_shoup            Shoup multiplication, scalar vs RVV
+     poly_mul_mod_shoup_vs_barrett library's Barrett (scalar) vs RVV Shoup
+   All products are checked against the library's Barrett. */
+static void case_mul_mod_shoup(size_t n, const Modulus *mod, ZZ *a, ZZ *a0, ZZ *b, ZZ *ref,
+                               ZZ *w_shoup, ZZ *ref_shoup)
+{
+    bench_meas_t mt_s, mt_r, ms, mr, mb;
+    const size_t nb = n * sizeof(ZZ);
+    make_input(b, n, mod->value);  /* w */
+    make_input(a0, n, mod->value); /* x */
+
+    BENCH_MEASURE(mt_s, , ref_ntt_shoup_table(b, ref_shoup, n, mod));
+    BENCH_MEASURE(mt_r, , rvv_ntt_shoup_table(b, w_shoup, n, mod));
+    bool ok_t = bench_check("mul_shoup_table", ref_shoup, w_shoup, n);
+    bench_report("kernel", "mul_shoup_table", n, &mt_s, &mt_r, ok_t ? BENCH_PASS : BENCH_FAIL);
+
+    BENCH_MEASURE(mb, memcpy(a, b, nb), ref_poly_mul_mod_inpl(a, a0, n, mod));
+    memcpy(ref, a, nb);
+    BENCH_MEASURE(ms, memcpy(a, b, nb), ref_poly_mul_mod_shoup_inpl(a, w_shoup, a0, n, mod));
+    bool ok = bench_check("poly_mul_mod_shoup (scalar)", ref, a, n);
+    BENCH_MEASURE(mr, memcpy(a, b, nb), rvv_poly_mul_mod_shoup_inpl(a, w_shoup, a0, n, mod));
+    ok &= bench_check("poly_mul_mod_shoup (rvv)", ref, a, n);
+    ok &= ok_t;
+    bench_report("kernel", "poly_mul_mod_shoup", n, &ms, &mr, ok ? BENCH_PASS : BENCH_FAIL);
+    bench_report("kernel", "poly_mul_mod_shoup_vs_barrett", n, &mb, &mr,
+                 ok ? BENCH_PASS : BENCH_FAIL);
+}
+#endif
+
 static void case_ntt_shoup(size_t n, const Modulus *mod, const ZZ *roots, ZZ *shoup, ZZ *ref)
 {
     bench_meas_t ms, mr;
@@ -210,6 +243,9 @@ void bench_kernels(size_t n, size_t nprimes, uint32_t select)
     if (select & BENCH_SEL_POLY_ADD_MOD) case_add_mod(n, mod, a, a0, b, ref);
     if (select & BENCH_SEL_POLY_NEG_MOD) case_neg_mod(n, mod, a, a0, ref);
     if (select & BENCH_SEL_POLY_MUL_MOD) case_mul_mod(n, mod, a, a0, b, ref);
+#if (BENCH_SELECT & BENCH_SEL_POLY_MUL_SHOUP)
+    if (select & BENCH_SEL_POLY_MUL_SHOUP) case_mul_mod_shoup(n, mod, a, a0, b, ref, shoup, tmp);
+#endif
 
     if (select & (BENCH_SEL_NTT_SHOUP | BENCH_SEL_NTT | BENCH_SEL_NTT_CT | BENCH_SEL_NTT_FAST |
                   BENCH_SEL_NTT_VARIANTS))

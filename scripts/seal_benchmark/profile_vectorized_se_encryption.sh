@@ -32,7 +32,8 @@
 #   -b, --benches "B..."  jobs per (N, LMUL)          (default "kernels sym asym")
 #                         kernels = all kernels in one job; sym, asym = whole
 #                         encryption + per-step breakdown; single kernels:
-#                         add_mod neg_mod mul_mod ntt_shoup ntt ntt_ct ntt_fast;
+#                         add_mod neg_mod mul_mod mul_mod_shoup ntt_shoup ntt
+#                         ntt_ct ntt_fast;
 #                         ntt_variants (or ntt_kl ntt_kl_reuse ntt_kl_lazy
 #                         ntt_ct_fast) = NTT variants vs the scalar fast NTT.
 #                         "a+b" runs several benchmarks in ONE simulation.

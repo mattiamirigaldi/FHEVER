@@ -4,8 +4,12 @@
  *
  * For every prime of the modulus chain, on the same inputs and PRNG state:
  *   1. ckks_encode_encrypt_sym()      (SEAL-Embedded library, scalar)
- *   2. rvv_ckks_encode_encrypt_sym()  (kernels/rvv_ckks_sym.c)
- *   3. the same flow step by step, scalar and RVV, timing every step
+ *   2. rvv_ckks_encode_encrypt_sym()  (kernels/rvv_ckks_sym.c), twice:
+ *      a. with the library's scalar poly_mul_mod for a*s (no extra memory)
+ *      b. with the vector Shoup multiplication, which needs the Shoup table
+ *         of ntt(s) (n words per prime, precomputed once per key: "setup")
+ *   3. the same flow step by step, scalar and RVV (RVV with 2b's Shoup
+ *      multiplication), timing every step
  * and checks that all versions produce the same ciphertext c0. (c1 is the
  * PRNG output 'a', identical by construction; c0 = -a*s + m + e depends on it.)
  *
@@ -56,7 +60,7 @@ static const char *const s_names[S_NSTEPS] = {
     "ntt_roots_initialize",
 #endif
     "ntt(s)",
-    "poly_mul_mod(a*s)",   "poly_neg_mod",        "reduce_set_pte",       "ntt(m+e)",
+    "poly_mul_mod(a*s) [rvv: shoup]", "poly_neg_mod",        "reduce_set_pte",       "ntt(m+e)",
     "poly_add_mod",
 };
 
@@ -72,8 +76,8 @@ static const bool s_vec[S_NSTEPS] = {
 /* ckks_encode_encrypt_sym() step by step. use_rvv selects the implementation
    of the vectorized steps; everything else is identical. */
 static void sym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_vals_int,
-                      SE_PRNG *prng, ZZ *s, ZZ *ntt_pte, ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *c0,
-                      ZZ *c1, ZZ *tmp, bench_cnt_t *acc)
+                      SE_PRNG *prng, ZZ *s, ZZ *ntt_pte, ZZ *ntt_roots, const ZZ *ntt_shoup,
+                      const ZZ *s_shoup, ZZ *c0, ZZ *c1, ZZ *tmp, bench_cnt_t *acc)
 {
     const size_t n     = parms->coeff_count;
     const Modulus *mod = parms->curr_modulus;
@@ -85,7 +89,7 @@ static void sym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_vals
     if (use_rvv)
     {
         BENCH_STEP(acc, S_NTT_S, rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, c0, tmp));
-        BENCH_STEP(acc, S_MUL, rvv_poly_mul_mod_inpl(c0, c1, n, mod));
+        BENCH_STEP(acc, S_MUL, rvv_poly_mul_mod_shoup_inpl(c0, s_shoup, c1, n, mod));
         BENCH_STEP(acc, S_NEG, rvv_poly_neg_mod_inpl(c0, n, mod));
         BENCH_STEP(acc, S_PTE, reduce_set_pte(parms, conj_vals_int, ntt_pte));
         BENCH_STEP(acc, S_NTT_PTE, rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, ntt_pte, tmp));
@@ -93,7 +97,7 @@ static void sym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_vals
         return;
     }
 #else
-    (void)use_rvv; (void)ntt_shoup; (void)tmp;
+    (void)use_rvv; (void)ntt_shoup; (void)s_shoup; (void)tmp;
 #endif
     {
         BENCH_STEP(acc, S_NTT_S, ntt_inpl(parms, ntt_roots, c0));
@@ -142,13 +146,14 @@ void bench_e2e_sym(size_t n, size_t nprimes)
 
     ZZ *mempool = ckks_mempool_setup_sym(n);
 #if BENCH_SCALAR_ONLY
-    ZZ *c0_ref = NULL, *shoup = NULL, *tmp = NULL; /* c0 compared by hash */
+    ZZ *c0_ref = NULL, *shoup = NULL, *s_shoup = NULL, *tmp = NULL; /* c0 compared by hash */
     if (!mempool)
 #else
     ZZ *c0_ref  = malloc(n * sizeof(ZZ));
     ZZ *shoup   = malloc(n * sizeof(ZZ));
+    ZZ *s_shoup = malloc(n * sizeof(ZZ)); /* Shoup table of ntt(s), current prime */
     ZZ *tmp     = malloc(n * sizeof(ZZ));
-    if (!mempool || !c0_ref || !shoup || !tmp)
+    if (!mempool || !c0_ref || !shoup || !s_shoup || !tmp)
 #endif
     {
         printf("bench_e2e_sym: out of memory\n");
@@ -178,7 +183,8 @@ void bench_e2e_sym(size_t n, size_t nprimes)
 
     ckks_sym_init(&parms, NULL, NULL, &shareable_prng, &prng, conj_vals_int);
 
-    bench_meas_t tot_lib = {{0, 0}, 0}, tot_rvv = {{0, 0}, 0}, setup = {{0, 0}, 0};
+    bench_meas_t tot_lib = {{0, 0}, 0}, tot_rvv = {{0, 0}, 0}, tot_shp = {{0, 0}, 0};
+    bench_meas_t setup = {{0, 0}, 0}, setup_s = {{0, 0}, 0};
     bench_cnt_t st_s[S_NSTEPS], st_r[S_NSTEPS];
     memset(st_s, 0, sizeof(st_s));
     memset(st_r, 0, sizeof(st_r));
@@ -199,8 +205,8 @@ void bench_e2e_sym(size_t n, size_t nprimes)
         const uint64_t h_ref = bench_hash(c0, n);
         /* 3. step by step */
         shareable_prng = snap;
-        sym_steps(false, &parms, conj_vals_int, &shareable_prng, s, ntt_pte, ntt_roots, shoup, c0,
-                  c1, tmp, st_s);
+        sym_steps(false, &parms, conj_vals_int, &shareable_prng, s, ntt_pte, ntt_roots, shoup,
+                  s_shoup, c0, c1, tmp, st_s);
         if (bench_hash(c0, n) != h_ref)
         {
             printf("sym c0 (scalar steps): differs from the library\n");
@@ -216,6 +222,15 @@ void bench_e2e_sym(size_t n, size_t nprimes)
         bench_cnt_t su1 = bench_now();
         bench_cnt_add(&setup.min, bench_elapsed(su0, su1));
 
+        /* One-time setup of the Shoup multiplication: the table of ntt(s) for
+           this prime, computed once per key (c0 is scratch here). */
+        expand_poly_ternary(s, &parms, c0);
+        ntt_inpl(&parms, ntt_roots, c0);
+        su0 = bench_now();
+        rvv_ntt_shoup_table(c0, s_shoup, n, parms.curr_modulus);
+        su1 = bench_now();
+        bench_cnt_add(&setup_s.min, bench_elapsed(su0, su1));
+
         /* 1. library, scalar (reference output) */
         BENCH_MEASURE(m, shareable_prng = snap,
                       ckks_encode_encrypt_sym(&parms, conj_vals_int, NULL, &shareable_prng, s,
@@ -223,21 +238,28 @@ void bench_e2e_sym(size_t n, size_t nprimes)
         bench_meas_accumulate(&tot_lib, &m);
         memcpy(c0_ref, c0, n * sizeof(ZZ));
 
-        /* 2. RVV */
+        /* 2a. RVV, scalar multiplication a*s */
         BENCH_MEASURE(m, shareable_prng = snap,
                       rvv_ckks_encode_encrypt_sym(&parms, conj_vals_int, &shareable_prng, s,
-                                                  ntt_pte, ntt_roots, shoup, c0, c1, tmp));
+                                                  ntt_pte, ntt_roots, shoup, NULL, c0, c1, tmp));
         bench_meas_accumulate(&tot_rvv, &m);
-        ok &= bench_check("sym c0 (rvv)", c0_ref, c0, n);
+        ok &= bench_check("sym c0 (rvv, scalar mul)", c0_ref, c0, n);
+
+        /* 2b. RVV, vector Shoup multiplication a*s */
+        BENCH_MEASURE(m, shareable_prng = snap,
+                      rvv_ckks_encode_encrypt_sym(&parms, conj_vals_int, &shareable_prng, s,
+                                                  ntt_pte, ntt_roots, shoup, s_shoup, c0, c1, tmp));
+        bench_meas_accumulate(&tot_shp, &m);
+        ok &= bench_check("sym c0 (rvv, shoup mul)", c0_ref, c0, n);
 
         /* 3. step by step */
         shareable_prng = snap;
-        sym_steps(false, &parms, conj_vals_int, &shareable_prng, s, ntt_pte, ntt_roots, shoup, c0,
-                  c1, tmp, st_s);
+        sym_steps(false, &parms, conj_vals_int, &shareable_prng, s, ntt_pte, ntt_roots, shoup,
+                  s_shoup, c0, c1, tmp, st_s);
         ok &= bench_check("sym c0 (scalar steps)", c0_ref, c0, n);
         shareable_prng = snap;
-        sym_steps(true, &parms, conj_vals_int, &shareable_prng, s, ntt_pte, ntt_roots, shoup, c0,
-                  c1, tmp, st_r);
+        sym_steps(true, &parms, conj_vals_int, &shareable_prng, s, ntt_pte, ntt_roots, shoup,
+                  s_shoup, c0, c1, tmp, st_r);
         ok &= bench_check("sym c0 (rvv steps)", c0_ref, c0, n);
 #endif
 
@@ -246,25 +268,32 @@ void bench_e2e_sym(size_t n, size_t nprimes)
     }
 
 #if BENCH_SCALAR_ONLY
-    (void)setup;
+    (void)setup; (void)setup_s; (void)tot_rvv; (void)tot_shp;
     bench_report_steps("sym_step", s_names, s_vec, S_NSTEPS, n, st_s, st_r, ok);
     /* PASS: the scalar steps reproduce the library's c0 */
     bench_report("sym_total", "ckks_encode_encrypt_sym", n, &tot_lib, NULL,
                  ok ? BENCH_PASS : BENCH_FAIL);
 #else
     bench_report("setup", "ntt_shoup_table", n, NULL, &setup, BENCH_INFO);
+    bench_report("setup", "mul_shoup_table(ntt(s))", n, NULL, &setup_s, BENCH_INFO);
     bench_report_steps("sym_step", s_names, s_vec, S_NSTEPS, n, st_s, st_r, ok);
-    bench_report("sym_total", "ckks_encode_encrypt_sym", n, &tot_lib, &tot_rvv,
+    bench_report("sym_total", "ckks_encode_encrypt_sym [mul: scalar]", n, &tot_lib, &tot_rvv,
+                 ok ? BENCH_PASS : BENCH_FAIL);
+    bench_report("sym_total", "ckks_encode_encrypt_sym [mul: shoup]", n, &tot_lib, &tot_shp,
                  ok ? BENCH_PASS : BENCH_FAIL);
 
     /* Same totals without sampling 'a' (scalar SHAKE-256 in both versions, the
        vector unit cannot speed it up): the cost of the arithmetic only. */
-    bench_meas_t nos_lib = tot_lib, nos_rvv = tot_rvv;
+    bench_meas_t nos_lib = tot_lib, nos_rvv = tot_rvv, nos_shp = tot_shp;
     nos_lib.min.cycles -= st_s[S_SAMPLE_A].cycles;
     nos_lib.min.instret -= st_s[S_SAMPLE_A].instret;
     nos_rvv.min.cycles -= st_r[S_SAMPLE_A].cycles;
     nos_rvv.min.instret -= st_r[S_SAMPLE_A].instret;
-    bench_report("sym_total", "encrypt_sym_excl_sampling", n, &nos_lib, &nos_rvv,
+    nos_shp.min.cycles -= st_r[S_SAMPLE_A].cycles;
+    nos_shp.min.instret -= st_r[S_SAMPLE_A].instret;
+    bench_report("sym_total", "encrypt_sym_excl_sampling [mul: scalar]", n, &nos_lib, &nos_rvv,
+                 ok ? BENCH_PASS : BENCH_FAIL);
+    bench_report("sym_total", "encrypt_sym_excl_sampling [mul: shoup]", n, &nos_lib, &nos_shp,
                  ok ? BENCH_PASS : BENCH_FAIL);
 #endif
 
@@ -272,6 +301,7 @@ void bench_e2e_sym(size_t n, size_t nprimes)
 
 out:
     free(tmp);
+    free(s_shoup);
     free(shoup);
     free(c0_ref);
     free(mempool);

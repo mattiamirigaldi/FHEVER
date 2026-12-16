@@ -11,6 +11,7 @@
 #include "ntt.h"
 #include "rvv.h"
 #include "sample.h"
+#include "scalar_ref.h"
 
 /* Scalar-only builds (BENCH_SCALAR_ONLY, e.g. the scalar profile in the
    library's fast setting) never call this file: no restriction there. */
@@ -20,7 +21,8 @@
 
 void rvv_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
                                   const int8_t *e1, ZZ *ntt_roots, const ZZ *ntt_shoup,
-                                  ZZ *ntt_u_e1_pte, ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp)
+                                  const ZZ *pk0_shoup, const ZZ *pk1_shoup, ZZ *ntt_u_e1_pte,
+                                  ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp)
 {
     se_assert(parms);
     const size_t n     = parms->coeff_count;
@@ -32,8 +34,16 @@ void rvv_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_i
     rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, ntt_u_e1_pte, tmp);
 
     /* pk_c1 = pk1 * u,  pk_c0 = pk0 * u */
-    rvv_poly_mul_mod_inpl(pk_c1, ntt_u_e1_pte, n, mod);
-    rvv_poly_mul_mod_inpl(pk_c0, ntt_u_e1_pte, n, mod);
+    if (pk0_shoup && pk1_shoup)
+    {
+        rvv_poly_mul_mod_shoup_inpl(pk_c1, pk1_shoup, ntt_u_e1_pte, n, mod);
+        rvv_poly_mul_mod_shoup_inpl(pk_c0, pk0_shoup, ntt_u_e1_pte, n, mod);
+    }
+    else
+    {   /* library, scalar */
+        ref_poly_mul_mod_inpl(pk_c1, ntt_u_e1_pte, n, mod);
+        ref_poly_mul_mod_inpl(pk_c0, ntt_u_e1_pte, n, mod);
+    }
 
     /* c1 = pk1*u + e1 */
     reduce_set_e_small(parms, e1, ntt_u_e1_pte);

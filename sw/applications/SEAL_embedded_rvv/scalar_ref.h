@@ -27,6 +27,11 @@ void ref_poly_add_mod_inpl(ZZ *p1, const ZZ *p2, size_t n, const Modulus *mod);
 void ref_poly_neg_mod_inpl(ZZ *p1, size_t n, const Modulus *mod);
 void ref_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t n, const Modulus *mod);
 
+/* w = w * x mod q with Shoup multiplication (w_shoup[i] = floor(w[i] * 2^32 / q)),
+   scalar counterpart of rvv_poly_mul_mod_shoup_inpl. */
+void ref_poly_mul_mod_shoup_inpl(ZZ *w, const ZZ *w_shoup, const ZZ *x, size_t n,
+                                 const Modulus *mod);
+
 /* Shoup table with the straightforward 64-bit division (reference for
    rvv_ntt_shoup_table). */
 void ref_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n, const Modulus *mod);

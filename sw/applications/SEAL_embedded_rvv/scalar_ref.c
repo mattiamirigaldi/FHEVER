@@ -28,6 +28,18 @@ __attribute__((noinline)) void ref_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t 
     poly_mult_mod_ntt_form_inpl(a, b, n, mod);
 }
 
+__attribute__((noinline)) void ref_poly_mul_mod_shoup_inpl(ZZ *w, const ZZ *w_shoup, const ZZ *x,
+                                                           size_t n, const Modulus *mod)
+{
+    const uint32_t q = mod->value;
+    for (size_t i = 0; i < n; i++)
+    {
+        const uint32_t qhat = (uint32_t)(((uint64_t)x[i] * w_shoup[i]) >> 32);
+        const uint32_t r    = w[i] * x[i] - qhat * q; /* in [0, 2q) */
+        w[i]                = (r >= q) ? r - q : r;
+    }
+}
+
 __attribute__((noinline)) void ref_ntt_shoup_table(const ZZ *roots, ZZ *shoup, size_t n,
                                                    const Modulus *mod)
 {

@@ -5,13 +5,16 @@
  * For every prime of the modulus chain a public key is generated (not timed),
  * then, on the same inputs:
  *   1. ckks_encode_encrypt_asym()      (SEAL-Embedded library, scalar)
- *   2. rvv_ckks_encode_encrypt_asym()  (kernels/rvv_ckks_asym.c)
- *   3. the same flow step by step, scalar and RVV, timing every step
- * and checks that all versions produce the same ciphertext (c0, c1).
- * The encryption overwrites the public key in place, so it is restored before
- * every run (not timed).
- * With BENCH_SCALAR_ONLY=1 (scalar profile) only 1. and the scalar steps run,
- * and (c0, c1) are compared by hash.
+ *   2. rvv_ckks_encode_encrypt_asym()  (kernels/rvv_ckks_asym.c), twice:
+ *      2a. pk*u with the library's scalar multiplication,
+ *      2b. pk*u with the vector Shoup multiplication, whose tables of pk0 and
+ *          pk1 are computed once per public key (reported as setup, not in
+ *          the encryption time),
+ *   3. the same flow step by step, scalar and RVV (Shoup), timing every step
+ * and checks, by hash, that all versions produce the library's ciphertext
+ * (c0, c1). The encryption overwrites the public key in place, so it is
+ * restored before every run (not timed).
+ * With BENCH_SCALAR_ONLY=1 (scalar profile) only 1. and the scalar steps run.
  *
  * Totals are summed over all primes, i.e. they are the cost of encrypting one
  * message.
@@ -59,7 +62,7 @@ static const char *const a_names[A_NSTEPS] = {
     "ntt_roots_initialize",
 #endif
     "ntt(u)",
-    "poly_mul_mod(pk1*u)",    "poly_mul_mod(pk0*u)",  "reduce_set_e_small", "ntt(e1)",
+    "poly_mul_mod(pk1*u) [rvv: shoup]", "poly_mul_mod(pk0*u) [rvv: shoup]",  "reduce_set_e_small", "ntt(e1)",
     "poly_add_mod(c1)",       "reduce_set_pte",       "ntt(m+e0)",          "poly_add_mod(c0)",
 };
 
@@ -73,8 +76,9 @@ static const bool a_vec[A_NSTEPS] = {
 
 /* ckks_encode_encrypt_asym() step by step. */
 static void asym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_vals_int,
-                       const ZZ *u, const int8_t *e1, ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *pte,
-                       ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp, bench_cnt_t *acc)
+                       const ZZ *u, const int8_t *e1, ZZ *ntt_roots, const ZZ *ntt_shoup,
+                       const ZZ *pk0_shoup, const ZZ *pk1_shoup, ZZ *pte, ZZ *pk_c0, ZZ *pk_c1,
+                       ZZ *tmp, bench_cnt_t *acc)
 {
     const size_t n     = parms->coeff_count;
     const Modulus *mod = parms->curr_modulus;
@@ -85,8 +89,8 @@ static void asym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_val
     if (use_rvv)
     {
         BENCH_STEP(acc, A_NTT_U, rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, pte, tmp));
-        BENCH_STEP(acc, A_MUL_PK1, rvv_poly_mul_mod_inpl(pk_c1, pte, n, mod));
-        BENCH_STEP(acc, A_MUL_PK0, rvv_poly_mul_mod_inpl(pk_c0, pte, n, mod));
+        BENCH_STEP(acc, A_MUL_PK1, rvv_poly_mul_mod_shoup_inpl(pk_c1, pk1_shoup, pte, n, mod));
+        BENCH_STEP(acc, A_MUL_PK0, rvv_poly_mul_mod_shoup_inpl(pk_c0, pk0_shoup, pte, n, mod));
         BENCH_STEP(acc, A_E1, reduce_set_e_small(parms, e1, pte));
         BENCH_STEP(acc, A_NTT_E1, rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, pte, tmp));
         BENCH_STEP(acc, A_ADD_C1, rvv_poly_add_mod_inpl(pk_c1, pte, n, mod));
@@ -96,7 +100,7 @@ static void asym_steps(bool use_rvv, const Parms *parms, const int64_t *conj_val
         return;
     }
 #else
-    (void)use_rvv; (void)ntt_shoup; (void)tmp;
+    (void)use_rvv; (void)ntt_shoup; (void)pk0_shoup; (void)pk1_shoup; (void)tmp;
 #endif
     {
         BENCH_STEP(acc, A_NTT_U, ntt_inpl(parms, ntt_roots, pte));
@@ -130,16 +134,20 @@ void bench_e2e_asym(size_t n, size_t nprimes)
     ZZ *pk0_in       = malloc(nb);
     ZZ *pk1_in       = malloc(nb);
     ZZ *tmp          = malloc(nb); /* scratch of gen_pk() and of the RVV NTT */
+    /* (c0, c1) are compared with the library's by hash, not by copy: the two
+       copies (2n words) would not fit next to the Shoup tables of pk at
+       N = 4096. */
 #if BENCH_SCALAR_ONLY
-    /* (c0, c1) compared by hash, no RVV NTT: keeps the heap small enough for
-       the fast setting at N = 4096 (its NTT tables are in rodata). */
-    ZZ *c0_ref = NULL, *c1_ref = NULL, *shoup = NULL;
+    /* no RVV NTT: keeps the heap small enough for the fast setting at
+       N = 4096 (its NTT tables are in rodata). */
+    ZZ *shoup = NULL, *pk0_shoup = NULL, *pk1_shoup = NULL;
     if (!mempool || !s || !ep_small || !pk0_in || !pk1_in || !tmp)
 #else
-    ZZ *c0_ref       = malloc(nb);
-    ZZ *c1_ref       = malloc(nb);
     ZZ *shoup        = malloc(nb);
-    if (!mempool || !s || !ep_small || !pk0_in || !pk1_in || !c0_ref || !c1_ref || !shoup || !tmp)
+    ZZ *pk0_shoup    = malloc(nb); /* Shoup tables of pk, current prime */
+    ZZ *pk1_shoup    = malloc(nb);
+    if (!mempool || !s || !ep_small || !pk0_in || !pk1_in || !shoup || !pk0_shoup || !pk1_shoup ||
+        !tmp)
 #endif
     {
         printf("bench_e2e_asym: out of memory\n");
@@ -170,7 +178,8 @@ void bench_e2e_asym(size_t n, size_t nprimes)
     sample_poly_cbd_generic_prng_16(n, &prng, ep_small);
     ckks_asym_init(&parms, NULL, &prng, conj_vals_int, u, e1);
 
-    bench_meas_t tot_lib = {{0, 0}, 0}, tot_rvv = {{0, 0}, 0}, setup = {{0, 0}, 0};
+    bench_meas_t tot_lib = {{0, 0}, 0}, tot_rvv = {{0, 0}, 0}, tot_shp = {{0, 0}, 0};
+    bench_meas_t setup = {{0, 0}, 0}, setup_pk = {{0, 0}, 0};
     bench_cnt_t st_s[A_NSTEPS], st_r[A_NSTEPS];
     memset(st_s, 0, sizeof(st_s));
     memset(st_r, 0, sizeof(st_r));
@@ -203,8 +212,8 @@ void bench_e2e_asym(size_t n, size_t nprimes)
         const uint64_t h0 = bench_hash(pk_c0, n), h1 = bench_hash(pk_c1, n);
         /* 3. step by step */
         RESTORE_PK();
-        asym_steps(false, &parms, conj_vals_int, u, e1, ntt_roots, shoup, pte, pk_c0, pk_c1, tmp,
-                   st_s);
+        asym_steps(false, &parms, conj_vals_int, u, e1, ntt_roots, shoup, pk0_shoup, pk1_shoup,
+                   pte, pk_c0, pk_c1, tmp, st_s);
         if (bench_hash(pk_c0, n) != h0 || bench_hash(pk_c1, n) != h1)
         {
             printf("asym (c0, c1) (scalar steps): differ from the library\n");
@@ -220,33 +229,54 @@ void bench_e2e_asym(size_t n, size_t nprimes)
         bench_cnt_t su1 = bench_now();
         bench_cnt_add(&setup.min, bench_elapsed(su0, su1));
 
-        /* 1. library, scalar (reference output) */
+        /* One-time setup of the Shoup multiplication: the tables of pk0 and
+           pk1 for this prime, computed once per public key. */
+        su0 = bench_now();
+        rvv_ntt_shoup_table(pk0_in, pk0_shoup, n, parms.curr_modulus);
+        rvv_ntt_shoup_table(pk1_in, pk1_shoup, n, parms.curr_modulus);
+        su1 = bench_now();
+        bench_cnt_add(&setup_pk.min, bench_elapsed(su0, su1));
+
+        /* 1. library, scalar (reference output, kept as a hash) */
         BENCH_MEASURE(m, RESTORE_PK(),
                       ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, pte, NULL,
                                                NULL, pk_c0, pk_c1));
         bench_meas_accumulate(&tot_lib, &m);
-        memcpy(c0_ref, pk_c0, nb);
-        memcpy(c1_ref, pk_c1, nb);
+        const uint64_t h0 = bench_hash(pk_c0, n), h1 = bench_hash(pk_c1, n);
+#define CHECK_C(what)                                                        \
+    do                                                                       \
+    {                                                                        \
+        if (bench_hash(pk_c0, n) != h0 || bench_hash(pk_c1, n) != h1)        \
+        {                                                                    \
+            printf("asym (c0, c1) (%s): differ from the library\n", what);  \
+            ok = false;                                                      \
+        }                                                                    \
+    } while (0)
 
-        /* 2. RVV */
+        /* 2a. RVV, scalar multiplications pk*u */
         BENCH_MEASURE(m, RESTORE_PK(),
                       rvv_ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, shoup,
-                                                   pte, pk_c0, pk_c1, tmp));
+                                                   NULL, NULL, pte, pk_c0, pk_c1, tmp));
         bench_meas_accumulate(&tot_rvv, &m);
-        ok &= bench_check("asym c0 (rvv)", c0_ref, pk_c0, n);
-        ok &= bench_check("asym c1 (rvv)", c1_ref, pk_c1, n);
+        CHECK_C("rvv, scalar mul");
+
+        /* 2b. RVV, vector Shoup multiplications pk*u */
+        BENCH_MEASURE(m, RESTORE_PK(),
+                      rvv_ckks_encode_encrypt_asym(&parms, conj_vals_int, u, e1, ntt_roots, shoup,
+                                                   pk0_shoup, pk1_shoup, pte, pk_c0, pk_c1, tmp));
+        bench_meas_accumulate(&tot_shp, &m);
+        CHECK_C("rvv, shoup mul");
 
         /* 3. step by step */
         RESTORE_PK();
-        asym_steps(false, &parms, conj_vals_int, u, e1, ntt_roots, shoup, pte, pk_c0, pk_c1, tmp,
-                   st_s);
-        ok &= bench_check("asym c0 (scalar steps)", c0_ref, pk_c0, n);
-        ok &= bench_check("asym c1 (scalar steps)", c1_ref, pk_c1, n);
+        asym_steps(false, &parms, conj_vals_int, u, e1, ntt_roots, shoup, pk0_shoup, pk1_shoup,
+                   pte, pk_c0, pk_c1, tmp, st_s);
+        CHECK_C("scalar steps");
         RESTORE_PK();
-        asym_steps(true, &parms, conj_vals_int, u, e1, ntt_roots, shoup, pte, pk_c0, pk_c1, tmp,
-                   st_r);
-        ok &= bench_check("asym c0 (rvv steps)", c0_ref, pk_c0, n);
-        ok &= bench_check("asym c1 (rvv steps)", c1_ref, pk_c1, n);
+        asym_steps(true, &parms, conj_vals_int, u, e1, ntt_roots, shoup, pk0_shoup, pk1_shoup,
+                   pte, pk_c0, pk_c1, tmp, st_r);
+        CHECK_C("rvv steps");
+#undef CHECK_C
 #endif
 
         bool more = ckks_next_prime_asym(&parms, u);
@@ -255,15 +285,18 @@ void bench_e2e_asym(size_t n, size_t nprimes)
 #undef RESTORE_PK
 
 #if BENCH_SCALAR_ONLY
-    (void)setup;
+    (void)setup; (void)setup_pk; (void)tot_rvv; (void)tot_shp;
     bench_report_steps("asym_step", a_names, a_vec, A_NSTEPS, n, st_s, st_r, ok);
     /* PASS: the scalar steps reproduce the library's (c0, c1) */
     bench_report("asym_total", "ckks_encode_encrypt_asym", n, &tot_lib, NULL,
                  ok ? BENCH_PASS : BENCH_FAIL);
 #else
     bench_report("setup", "ntt_shoup_table", n, NULL, &setup, BENCH_INFO);
+    bench_report("setup", "mul_shoup_table(pk0+pk1)", n, NULL, &setup_pk, BENCH_INFO);
     bench_report_steps("asym_step", a_names, a_vec, A_NSTEPS, n, st_s, st_r, ok);
-    bench_report("asym_total", "ckks_encode_encrypt_asym", n, &tot_lib, &tot_rvv,
+    bench_report("asym_total", "ckks_encode_encrypt_asym [mul: scalar]", n, &tot_lib, &tot_rvv,
+                 ok ? BENCH_PASS : BENCH_FAIL);
+    bench_report("asym_total", "ckks_encode_encrypt_asym [mul: shoup]", n, &tot_lib, &tot_shp,
                  ok ? BENCH_PASS : BENCH_FAIL);
 #endif
 
@@ -271,9 +304,9 @@ void bench_e2e_asym(size_t n, size_t nprimes)
 
 out:
     free(tmp);
+    free(pk1_shoup);
+    free(pk0_shoup);
     free(shoup);
-    free(c1_ref);
-    free(c0_ref);
     free(pk1_in);
     free(pk0_in);
     free(ep_small);

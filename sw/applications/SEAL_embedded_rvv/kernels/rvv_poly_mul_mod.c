@@ -71,3 +71,40 @@ void rvv_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t n, const Modulus *mod)
         n -= vl;
     }
 }
+
+/* w = w * x mod q, Shoup multiplication: w is the fixed operand (a key
+   polynomial) and w_shoup[i] = floor(w[i] * 2^32 / q) is precomputed once
+   (rvv_ntt_shoup_table). For q < 2^31:
+     qhat = hi(x * w_shoup)               (approximate quotient)
+     r    = lo(x * w) - lo(qhat * q)      in [0, 2q)
+     r    = min(r, r - q)
+   6 arithmetic instructions instead of the 24 of the Barrett version above. */
+void rvv_poly_mul_mod_shoup_inpl(ZZ *w, const ZZ *w_shoup, const ZZ *x, size_t n,
+                                 const Modulus *mod)
+{
+    const uint32_t q = mod->value;
+    size_t vl;
+
+    while (n > 0)
+    {
+        __asm__ volatile(
+            "vsetvli   %[vl], %[n], " RVV_E32 "\n"
+            "vle32.v   v8,  (%[w])\n"
+            "vle32.v   v12, (%[ws])\n"
+            "vle32.v   v16, (%[x])\n"
+            "vmulhu.vv v20, v16, v12\n"          /* v20 = qhat = hi(x * w')    */
+            "vmul.vv   v24, v16, v8\n"           /* v24 = lo(x * w)            */
+            "vmul.vx   v20, v20, %[q]\n"         /* v20 = lo(qhat * q)         */
+            "vsub.vv   v24, v24, v20\n"          /* r in [0, 2q)               */
+            "vsub.vx   v20, v24, %[q]\n"
+            "vminu.vv  v24, v24, v20\n"          /* r mod q                    */
+            "vse32.v   v24, (%[w])\n"
+            : [vl] "=&r"(vl)
+            : [n] "r"(n), [w] "r"(w), [ws] "r"(w_shoup), [x] "r"(x), [q] "r"(q)
+            : RVV_CLOBBER_ALL, "memory");
+        w += vl;
+        w_shoup += vl;
+        x += vl;
+        n -= vl;
+    }
+}

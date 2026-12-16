@@ -102,6 +102,12 @@ void rvv_poly_neg_mod_inpl(ZZ *p1, size_t n, const Modulus *mod);
 /* a = a * b mod q (Barrett).    Replaces poly_mult_mod_ntt_form_inpl() (ntt.h) */
 void rvv_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t n, const Modulus *mod);
 
+/* w = w * x mod q (Shoup), for a fixed operand w (key polynomial) with its
+   precomputed table w_shoup[i] = floor(w[i] * 2^32 / q) (rvv_ntt_shoup_table).
+   Same result as rvv_poly_mul_mod_inpl(w, x, ...). */
+void rvv_poly_mul_mod_shoup_inpl(ZZ *w, const ZZ *w_shoup, const ZZ *x, size_t n,
+                                 const Modulus *mod);
+
 /* ---------------------------------------------------------------------------
  * NTT: all variants, and the one used by the encryption (rvv_ntt_inpl,
  * selected with RVV_NTT), are declared in ntt/rvv_ntt.h.
@@ -116,17 +122,27 @@ void rvv_poly_mul_mod_inpl(ZZ *a, const ZZ *b, size_t n, const Modulus *mod);
    arguments (ep_small, s_save, c1_save).
    ntt_shoup: Shoup table of the current prime's NTT roots, precomputed once per
    prime with rvv_ntt_shoup_table() (a one-time cost, like a constant table).
+   s_shoup: multiplication a*s. NULL: the library's scalar poly_mul_mod (no
+   extra memory). Otherwise the Shoup table of ntt(s) for the current prime
+   (rvv_ntt_shoup_table of ntt(s), n words per prime, precomputed once per
+   key): vector Shoup multiplication.
    tmp: scratch buffer of n elements. */
 void rvv_ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
                                  SE_PRNG *shareable_prng, ZZ *s_small, ZZ *ntt_pte,
-                                 ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *c0_s, ZZ *c1, ZZ *tmp);
+                                 ZZ *ntt_roots, const ZZ *ntt_shoup, const ZZ *s_shoup, ZZ *c0_s,
+                                 ZZ *c1, ZZ *tmp);
 
 /* Replaces ckks_encode_encrypt_asym() (ckks_asym.h), without the testing-only
    arguments (ntt_u_save, ntt_e1_save).
    ntt_shoup: precomputed once per prime, see rvv_ckks_encode_encrypt_sym().
+   pk0_shoup, pk1_shoup: multiplications pk*u. NULL: the library's scalar
+   poly_mul_mod. Otherwise the Shoup tables of pk0 and pk1 for the current
+   prime (2n words per prime, precomputed once per public key): vector Shoup
+   multiplication.
    tmp: scratch buffer of n elements. */
 void rvv_ckks_encode_encrypt_asym(const Parms *parms, const int64_t *conj_vals_int, const ZZ *u,
                                   const int8_t *e1, ZZ *ntt_roots, const ZZ *ntt_shoup,
-                                  ZZ *ntt_u_e1_pte, ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp);
+                                  const ZZ *pk0_shoup, const ZZ *pk1_shoup, ZZ *ntt_u_e1_pte,
+                                  ZZ *pk_c0, ZZ *pk_c1, ZZ *tmp);
 
 #endif /* RVV_H */

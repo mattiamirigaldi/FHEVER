@@ -51,6 +51,12 @@
 #define BENCH_SEL_PROFILE          (BENCH_SEL_PROF_ENCODE | BENCH_SEL_PROF_SAMPLE_SYM | \
                                     BENCH_SEL_PROF_SAMPLE_ASYM)
 
+/* Shoup multiplication w*x mod q by a fixed operand w (pk in the asymmetric
+   encryption, ntt(s) in the symmetric one): its table of w, the scalar and
+   the RVV kernels, and the RVV kernel against the library's Barrett.
+   Not part of BENCH_SEL_ALL. */
+#define BENCH_SEL_POLY_MUL_SHOUP   (1u << 17)
+
 #ifndef BENCH_SELECT
 #define BENCH_SELECT BENCH_SEL_ALL
 #endif

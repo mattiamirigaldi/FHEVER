@@ -12,6 +12,7 @@
 #include "ntt.h"
 #include "rvv.h"
 #include "sample.h"
+#include "scalar_ref.h"
 
 #if !defined(SE_SK_PERSISTENT)
 #error "rvv_ckks_encode_encrypt_sym only implements SE_SK_TYPE 2 (SE_SK_PERSISTENT)"
@@ -24,7 +25,8 @@
 
 void rvv_ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_int,
                                  SE_PRNG *shareable_prng, ZZ *s_small, ZZ *ntt_pte,
-                                 ZZ *ntt_roots, const ZZ *ntt_shoup, ZZ *c0_s, ZZ *c1, ZZ *tmp)
+                                 ZZ *ntt_roots, const ZZ *ntt_shoup, const ZZ *s_shoup, ZZ *c0_s,
+                                 ZZ *c1, ZZ *tmp)
 {
     se_assert(parms && conj_vals_int && s_small);
     const size_t n       = parms->coeff_count;
@@ -37,7 +39,10 @@ void rvv_ckks_encode_encrypt_sym(const Parms *parms, const int64_t *conj_vals_in
     expand_poly_ternary(s_small, parms, c0_s);           /* c0 = s              */
     ntt_roots_initialize(parms, ntt_roots);              /* as in the scalar code */
     rvv_ntt_inpl(parms, ntt_roots, ntt_shoup, c0_s, tmp); /* c0 = ntt(s)        */
-    rvv_poly_mul_mod_inpl(c0_s, c1, n, mod);             /* c0 = a*s            */
+    if (s_shoup)                                         /* c0 = a*s            */
+        rvv_poly_mul_mod_shoup_inpl(c0_s, s_shoup, c1, n, mod);
+    else
+        ref_poly_mul_mod_inpl(c0_s, c1, n, mod);         /* library, scalar     */
     rvv_poly_neg_mod_inpl(c0_s, n, mod);                 /* c0 = -a*s           */
 
     reduce_set_pte(parms, conj_vals_int, ntt_pte);       /* pte = m + e         */
