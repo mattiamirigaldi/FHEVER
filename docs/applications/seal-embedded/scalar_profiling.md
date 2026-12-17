@@ -1,4 +1,4 @@
-# SEAL-embedded — Scalar Profile (CV32E40X only)
+# SEAL-embedded — Scalar Profile (CV32E40X)
 
 Where the time goes when one message is encoded and encrypted on the host core alone. All code is scalar (RV32IM), and the CV32E40X has no FPU, so the double-precision encoding runs in soft-float.
 
