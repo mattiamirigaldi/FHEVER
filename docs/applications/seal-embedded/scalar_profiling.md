@@ -93,7 +93,7 @@ The NTT column sums every forward NTT of every prime: symmetric `ntt(s)` and `nt
 
 ## Reproduce
 
-The numbers above were combined from several earlier runs, and the fast-setting encryption is an estimate. `scripts/seal_benchmark/seal_embedded_profile.sh` now measures everything of one (N, version) in one run, with the library really built in the fast setting (tables from `sw/SEAL_embedded/params/n<N>`):
+`scripts/seal_benchmark/seal_embedded_profile.sh` measures everything of one (N, version) in one run, with the library really built in the fast setting (tables from `sw/SEAL_embedded/params/n<N>`):
 
 ```bash
 scripts/seal_benchmark/seal_embedded_profile.sh -n "1024 2048 4096" -v "balanced fast"

@@ -3,8 +3,8 @@
 ## 2. Methodology
 
 - **Tool:** Synopsys Design Compiler `R-2020.09`
-- **Technology:** TSMC 65 nm LP. Target libraries (mapping): `tcbn65lpwc.db` `/tcbn65lplvtwc.db` (SVT + LVT standard cells, worst-case corner).
-- **SRAM:** 16 banks × 32 KiB = 512 KiB, each a `TS1N65LPLL8192X32M16` macro (8192 × 32 bit), `ss1p08v125c` corner. Macros are black boxes, their area is the library area. They are not synthesized.
+- **Technology:** 65-nm LP CMOS, SVT + LVT standard cells, worst-case corner.
+- **SRAM:** 16 banks × 32 KiB = 512 KiB, each an 8192 × 32-bit SRAM macro, slow-slow corner (1.08 V, 125 °C). Macros are black boxes, their area is the library area. They are not synthesized.
 - **Top level:** `core_v_mini_mcu` (no pad ring). For the Vicuna configurations Vicuna (`v_core`) is instantiated inside `core_v_mini_mcu` and connected to the CV32E40X through the CORE-V-XIF, with one-entry issue and result buffers between the two (top-level logic, reported as *top-level glue*).
 - **Compile:** `compile_ultra -no_autoungroup -no_boundary_optimization -timing -gate_clock` (DIAG_MODE=1): hierarchy preserved so that Vicuna and the CPU subsystem can be measured separately. No retiming, no boundary optimization across subsystems. Clock gating inserted with integrated clock-gating cells (`CKLNQD16LVT`, min. 3 bits per gate).
 - **Constraints:** single system clock `SYSTEM_CLK` on `clk_i` with the period of each run. Clock uncertainty 0. Input and output delays 0 on all I/O (relative to `SYSTEM_CLK`); `rst_ni` falsepath; `i2s_sck_o` false path (the I2S serial clock is derived from `clk_i` and drives an output port). `JTAG_CLK` (`jtag_tck_i`) and `SPI_SLAVE_CLK` (`spi_slave_sck_i`), 100 ns each, asynchronous to `SYSTEM_CLK`. Ideal clocks (no clock tree), zero wire-load model (no net parasitics).

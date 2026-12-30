@@ -288,12 +288,10 @@ def report(rd, res):
     w("")
     w(f"- **Tool:** Synopsys Design Compiler `{dc_ver}` (`dc_shell-t`, `compile_ultra`), driven by FuseSoC "
       "(`asic_synthesis` target, edalize `design_compiler` backend).")
-    w(f"- **Technology:** TSMC 65 nm LP. Target libraries (mapping): `{m0.get('target_library', '?')}` "
-      "(SVT + LVT standard cells, worst-case corner).")
-    w(f"- **Operating condition used for timing/power:** `{p0.get('op_cond', '?')}` of `{p0.get('op_lib', '?')}`, "
-      f"{p0.get('voltage', '?')} V.")
-    w("- **SRAM:** 16 banks × 32 KiB = 512 KiB, each a `TS1N65LPLL8192X32M16` macro (8192 × 32 bit), "
-      "`ss1p08v125c` corner. Macros are black boxes: their area is the library area; they are not synthesized.")
+    w("- **Technology:** 65-nm LP CMOS, SVT + LVT standard cells, worst-case corner.")
+    w(f"- **Operating condition used for timing/power:** `{p0.get('op_cond', '?')}`, {p0.get('voltage', '?')} V.")
+    w("- **SRAM:** 16 banks × 32 KiB = 512 KiB, each an 8192 × 32-bit SRAM macro, slow-slow corner (1.08 V, 125 °C). "
+      "Macros are black boxes: their area is the library area; they are not synthesized.")
     w("- **Top level:** `core_v_mini_mcu` (no pad ring). For the Vicuna configurations Vicuna (`v_core`) is instantiated "
       "inside `core_v_mini_mcu` and connected to the CV32E40X through the CORE-V-XIF, with one-entry issue and result "
       "buffers between the two (top-level logic, reported as *top-level glue*).")
