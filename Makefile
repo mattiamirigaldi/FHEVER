@@ -42,8 +42,8 @@ LINKER   ?= on_chip
 
 # Target options are 'sim' (default) and 'pynq-z2' and 'nexys-a7-100t'
 TARGET   	?= sim
-MCU_CFG_PERIPHERALS  	?= mcu_cfg.hjson
-X_HEEP_CFG  ?= configs/general.hjson
+MCU_CFG_PERIPHERALS  	?= mcu_cfg_seal.hjson
+X_HEEP_CFG  ?= configs/seal_embedded.hjson
 PAD_CFG  	?= pad_cfg.hjson
 EXT_PAD_CFG ?=
 
