@@ -71,3 +71,5 @@ flow/OpenROAD-flow-scripts
 # User-dependent configuration files
 .vscode
 private/
+synthesis_res
+seal_bench_results
