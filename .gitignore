@@ -78,3 +78,4 @@ hw/asic/vicuna-sv2v/
 scripts/synthesis/reports/
 # SEAL_embedded_rvv benchmark results (scripts/seal_benchmark)
 seal_bench_results/
+synthesis_res
