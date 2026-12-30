@@ -29,7 +29,8 @@ A decimation-in-time NTT used for forward transforms. It decomposes the transfor
 
 - Input/state: polynomial coefficients modulo `q`.
 - Operation: butterflies with twiddle factors (`omegaTable`).
-- `[PLACEHOLDER]` — radix / memory layout details.
+- Radix / memory layout: radix-2, in place. The `N` coefficients go through `log2 N` stages of `N/2` butterflies. The distance `t` between the two inputs of a butterfly starts at `N/2` and halves at every stage. The output is in bit-reversed (scrambled) order.
+- Roots: selected with `SE_NTT_TYPE` in `user_defines.h`: `0` computed on the fly, `1` computed once per prime (*one-shot*, the default, `4N` bytes of RAM), `2` loaded from flash, `3` loaded *fast* (roots and Shoup quotients, `8N` bytes, Harvey butterflies with values kept in `[0, 4q)`).
 
 ### Number Theoretic Transform — Korn-Lambiotte (KL)
 
@@ -67,13 +68,13 @@ Reduces a wide (64-bit) intermediate product modulo a 32-bit modulus using the B
 
 ## Data Types and Parameters
 
-> `[PLACEHOLDER]` — describe the modulus `q`, number of primes `nprimes`, and the polynomial degree `N` range used (e.g. 1024, 2048, 4096, ...).
+The ciphertext modulus is the product of `nprimes` primes (RNS form): every polynomial is stored as `nprimes` residue polynomials, one per prime `q`, and the library processes one prime at a time. Coefficients are stored as 32-bit words (`ZZ` = `uint32_t`). This work uses the library's preset parameters (`set_parms_ckks` in `parameters.c`) for `N` = 1024, 2048 and 4096, for which the library provides precomputed keys and tables.
 
 | Parameter | Value | Notes |
 | --- | --- | --- |
-| Modulus `q` | `[PLACEHOLDER]` | 32-bit prime |
-| Polynomial degree `N` | `[PLACEHOLDER]` | `[PLACEHOLDER]` |
-| Number of primes `nprimes` | `[PLACEHOLDER]` | Depends on `N` |
+| Modulus `q` | 27-bit prime 134012929 for `N` = 1024, 2048; 30-bit primes (1053818881, 1054015489, 1054212097) for `N` = 4096 | 32-bit prime, `q < 2^30` |
+| Polynomial degree `N` | 1024, 2048, 4096 | Scale `Δ` = 2^20 for `N` = 1024, 2^25 for `N` = 2048 and 4096 |
+| Number of primes `nprimes` | 1 for `N` = 1024 and 2048; 3 for `N` = 4096 | Depends on `N` |
 
 ## Related Documents
 

@@ -356,12 +356,10 @@ def report(rd, res):
     w("")
     w(f"- **Tool:** Synopsys Design Compiler `{dc_ver}` (`dc_shell-t`, `compile_ultra`), driven by FuseSoC "
       "(`asic_synthesis` target, edalize `design_compiler` backend).")
-    w(f"- **Technology:** TSMC 65 nm LP. Target libraries (mapping): `{m0.get('target_library', '?')}` "
-      "(SVT + LVT standard cells, worst-case corner).")
-    w(f"- **Operating condition used for timing/power:** `{p0.get('op_cond', '?')}` of `{p0.get('op_lib', '?')}`, "
-      f"{p0.get('voltage', '?')} V.")
-    w("- **SRAM:** 16 banks × 32 KiB = 512 KiB, each a `TS1N65LPLL8192X32M16` macro (8192 × 32 bit), "
-      "`ss1p08v125c` corner. Macros are black boxes: their area is the library area; they are not synthesized.")
+    w("- **Technology:** 65-nm LP CMOS, SVT + LVT standard cells, worst-case corner.")
+    w(f"- **Operating condition used for timing/power:** `{p0.get('op_cond', '?')}`, {p0.get('voltage', '?')} V.")
+    w("- **SRAM:** 16 banks × 32 KiB = 512 KiB, each an 8192 × 32-bit SRAM macro, slow-slow corner (1.08 V, 125 °C). "
+      "Macros are black boxes: their area is the library area; they are not synthesized.")
     w("- **Top level:** `core_v_mini_mcu` (no pad ring). The CPU is CVE2 (`cv32e20`, `cve2_top` instance "
       f"`{CPU}/gen_cv32e20.cv32e20_i`). For the ANT-V configurations the vector extension is part of that CPU "
       "instance and its vector register file is mapped in the SoC SRAM, so there is no separate vector unit and no "
@@ -374,7 +372,7 @@ def report(rd, res):
     w(f"- **Compile:** `compile_ultra -no_autoungroup -no_boundary_optimization -timing -gate_clock` "
       f"(DIAG_MODE={m0.get('diag_mode', '?')}): hierarchy preserved so that the CPU subsystem and its sub-blocks can be "
       "measured separately; no retiming, no boundary optimization across subsystems. Clock gating inserted with "
-      "integrated clock-gating cells (`CKLNQD16LVT`, min. 3 bits per gate).")
+      "integrated clock-gating cells (LVT, min. 3 bits per gate).")
     w("- **Constraints:** single system clock `SYSTEM_CLK` on `clk_i` with the period of each run; clock uncertainty 0; "
       "input and output delays 0 on all I/O (relative to `SYSTEM_CLK`); `rst_ni` false path; `i2s_sck_o` false path "
       "(the I2S serial clock is derived from `clk_i` and drives an output port). `JTAG_CLK` (`jtag_tck_i`) and "
