@@ -84,7 +84,8 @@ module cpu_subsystem
 `ifndef SYNTHESIS
     if (core_v_mini_mcu_pkg::BusType != core_v_mini_mcu_pkg::NtoM) begin : gen_double_if_bus_check
       $warning(
-          "ANT-V DOUBLE_W_IF with a onetoM bus: the instruction and data ports share the bus, no speedup");
+          "ANT-V DOUBLE_W_IF with a onetoM bus: the instruction and data ports share the bus, no speedup"
+      );
     end
 `endif
 `endif
@@ -106,12 +107,12 @@ module cpu_subsystem
         .dm_halt_addr_i(DM_HALTADDRESS),
         .ram_cfg_i('0),
 
-        .instr_addr_o  (core_instr_req_o.addr),
-        .instr_req_o   (core_instr_req_o.req),
-        .instr_rdata_i (core_instr_resp_i.rdata),
-        .instr_gnt_i   (core_instr_resp_i.gnt),
-        .instr_rvalid_i(core_instr_resp_i.rvalid),
-        .instr_err_i   (1'b0),
+        .instr_addr_o           (core_instr_req_o.addr),
+        .instr_req_o            (core_instr_req_o.req),
+        .instr_rdata_i          (core_instr_resp_i.rdata),
+        .instr_gnt_i            (core_instr_resp_i.gnt),
+        .instr_rvalid_i         (core_instr_resp_i.rvalid),
+        .instr_err_i            (1'b0),
 `ifdef DOUBLE_W_IF
         .instr_wdata_o          (core_instr_req_o.wdata),
         .instr_be_o             (core_instr_req_o.be),
